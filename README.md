@@ -14,6 +14,7 @@ It is designed to go beyond a traditional blockchain explorer by organizing bloc
 * [Investigation Focus](#investigation-focus)
 * [Supported Blockchain Data](#supported-blockchain-data)
 * [Development Direction](#development-direction)
+* [Engineering and Governance](#engineering-and-governance)
 * [Project Status](#project-status)
 
 ## About
@@ -118,6 +119,12 @@ The development direction is:
 The initial priority is reliable blockchain data.
 
 AI-assisted investigation and automated explanations will come later, after the underlying blockchain data and tracing capabilities are reliable enough to support them.
+
+## Engineering and Governance
+
+The project roadmap, language boundaries, and phase exit criteria are documented in [ROADMAP.md](ROADMAP.md). Repository-wide engineering instructions are in [AGENTS.md](AGENTS.md). Contributors should read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+GitHub Actions runs Rust and frontend quality checks, dependency security audits, and tag-based GitHub releases. Dependabot checks Rust, npm, and GitHub Actions dependencies. The triage bot labels new issues and pull requests and posts contribution guidance; it does not approve or merge changes.
 
 ## Project Status
 

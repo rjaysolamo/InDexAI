@@ -1,0 +1,65 @@
+name: Refresh Rust lockfile
+
+on:
+  push:
+    branches:
+      - chore/multichain-foundation-governance-ci
+    paths:
+      - .github/workflows/refresh-rust-lock.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-rust-lock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Update and verify Rust dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Update dependency lockfile
+        working-directory: backend
+        run: cargo update
+
+      - name: Audit updated dependencies
+        working-directory: backend
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --deny warnings
+
+      - name: Verify Rust formatting
+        working-directory: backend
+        run: cargo fmt --all -- --check
+
+      - name: Verify Rust lint
+        working-directory: backend
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: Verify Rust tests
+        working-directory: backend
+        run: cargo test --locked
+
+      - name: Commit regenerated lockfile
+        run: |
+          if git diff --quiet -- backend/Cargo.lock; then
+            echo "Cargo.lock is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/Cargo.lock
+          git commit -m "fix: update vulnerable Rust dependencies"
+          git push origin "HEAD:${{ github.ref_name }}"

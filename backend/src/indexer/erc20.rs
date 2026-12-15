@@ -223,7 +223,7 @@ fn decode_address(topic: &str) -> Result<String> {
         anyhow::bail!("invalid indexed address topic");
     }
 
-    Ok(format!("0x{}", &value[24..].to_lowercase()))
+    Ok(format!("0x{}", value[24..].to_lowercase()))
 }
 
 pub fn hex_to_decimal(value: &str) -> Result<String> {

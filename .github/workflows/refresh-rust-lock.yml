@@ -1,28 +1,31 @@
 name: Refresh Rust lockfile
 
 on:
-  push:
-    branches:
-      - chore/multichain-foundation-governance-ci
+  pull_request:
+    types: [opened, synchronize]
+    branches: [main]
     paths:
+      - backend/Cargo.toml
+      - backend/Cargo.lock
       - .github/workflows/refresh-rust-lock.yml
 
 permissions:
   contents: write
 
 concurrency:
-  group: refresh-rust-lock-${{ github.ref }}
+  group: refresh-rust-lock-${{ github.event.pull_request.head.ref }}
   cancel-in-progress: false
 
 jobs:
   refresh:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'chore/multichain-foundation-governance-ci'
     name: Update and verify Rust dependencies
     runs-on: ubuntu-latest
     steps:
       - name: Checkout pull request branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 0
 
       - name: Install Rust
@@ -62,4 +65,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add backend/Cargo.lock
           git commit -m "fix: update vulnerable Rust dependencies"
-          git push origin "HEAD:${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.event.pull_request.head.ref }}"

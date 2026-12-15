@@ -116,7 +116,9 @@ pub async fn build_fund_flow(
 
     let transaction_value_decimal = hex_to_decimal(transaction_value)?;
 
-    if transaction_value_decimal != "0" && let Some(to_address) = &transaction_to {
+    if transaction_value_decimal != "0"
+        && let Some(to_address) = &transaction_to
+    {
         add_node(&mut nodes, &transaction_from).await?;
         add_node(&mut nodes, to_address).await?;
 

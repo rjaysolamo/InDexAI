@@ -352,7 +352,11 @@ fn solana_token_balance_deltas_preserve_raw_precision_and_account_context() {
 
     adapters::append_solana_token_balance_changes(&mut lookup, &transaction).unwrap();
 
-    let values: Vec<_> = lookup.fields.iter().map(|field| field.value.as_str()).collect();
+    let values: Vec<_> = lookup
+        .fields
+        .iter()
+        .map(|field| field.value.as_str())
+        .collect();
     assert!(values.iter().any(|value| value.contains("MintA")
         && value.contains("account index 2")
         && value.contains("+1.25")));
@@ -362,7 +366,12 @@ fn solana_token_balance_deltas_preserve_raw_precision_and_account_context() {
     assert!(values.iter().any(|value| value.contains("MintC")
         && value.contains("account index 4")
         && value.contains("+1.25")));
-    assert!(lookup.notices.iter().any(|notice| notice.contains("not proof of direct transfers")));
+    assert!(
+        lookup
+            .notices
+            .iter()
+            .any(|notice| notice.contains("not proof of direct transfers"))
+    );
 }
 
 #[test]

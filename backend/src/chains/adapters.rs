@@ -5,6 +5,7 @@ use super::{
 use crate::api::error::ApiError;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub async fn status(chain: Chain, provider: &Provider) -> Result<String> {
     let value = match chain {
@@ -57,6 +58,127 @@ fn history_error(result: &mut Lookup) {
     result.notices.push("Activity could not be loaded. The balance or details shown above are still available; retry to request activity again.".into());
 }
 
+type TokenBalanceKey = (u64, String);
+type TokenBalances = BTreeMap<TokenBalanceKey, (u64, u64, String)>;
+
+fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances>> {
+    let Some(value) = meta.get(key) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let entries = rows(value)?;
+    let mut balances = BTreeMap::new();
+    for entry in entries {
+        let account_index = entry["accountIndex"].as_u64().ok_or_else(bad_provider)?;
+        let mint = entry["mint"].as_str().ok_or_else(bad_provider)?;
+        let owner = match entry.get("owner") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(owner)) => owner.clone(),
+            Some(_) => return Err(bad_provider()),
+        };
+        let amount = entry["uiTokenAmount"]["amount"]
+            .as_str()
+            .ok_or_else(bad_provider)?
+            .parse::<u64>()
+            .map_err(|_| bad_provider())?;
+        let decimals = entry["uiTokenAmount"]["decimals"]
+            .as_u64()
+            .filter(|value| *value <= 38)
+            .ok_or_else(bad_provider)?;
+        if balances
+            .insert((account_index, mint.to_owned()), (amount, decimals, owner))
+            .is_some()
+        {
+            return Err(bad_provider());
+        }
+    }
+    Ok(Some(balances))
+}
+
+fn format_signed_token_amount(amount: i128, decimals: u64) -> String {
+    let negative = amount < 0;
+    let digits = amount.unsigned_abs().to_string();
+    let decimals = decimals as usize;
+    let padded = format!("{digits:0>width$}", width = decimals + 1);
+    let (whole, fraction) = padded.split_at(padded.len() - decimals);
+    let fraction = fraction.trim_end_matches('0');
+    format!(
+        "{}{}{}{}",
+        if negative { "-" } else { "+" },
+        whole,
+        if fraction.is_empty() { "" } else { "." },
+        fraction
+    )
+}
+
+pub(super) fn append_solana_token_balance_changes(
+    result: &mut Lookup,
+    transaction: &Value,
+) -> Result<()> {
+    let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
+        return Ok(());
+    };
+    let (Some(pre), Some(post)) = (
+        solana_token_balances(meta, "preTokenBalances")?,
+        solana_token_balances(meta, "postTokenBalances")?,
+    ) else {
+        return Ok(());
+    };
+
+    let keys: std::collections::BTreeSet<_> = pre.keys().chain(post.keys()).cloned().collect();
+    let mut changes = 0;
+    for (account_index, mint) in keys {
+        let before = pre.get(&(account_index, mint.clone()));
+        let after = post.get(&(account_index, mint.clone()));
+        let decimals = before
+            .map(|value| value.1)
+            .or_else(|| after.map(|value| value.1))
+            .ok_or_else(bad_provider)?;
+        if before.is_some_and(|value| value.1 != decimals)
+            || after.is_some_and(|value| value.1 != decimals)
+        {
+            return Err(bad_provider());
+        }
+        let before_owner = before.map(|value| value.2.as_str()).unwrap_or_default();
+        let after_owner = after.map(|value| value.2.as_str()).unwrap_or_default();
+        if !before_owner.is_empty() && !after_owner.is_empty() && before_owner != after_owner {
+            return Err(bad_provider());
+        }
+        let owner = if after_owner.is_empty() {
+            before_owner
+        } else {
+            after_owner
+        };
+        let delta = i128::from(after.map(|value| value.0).unwrap_or(0))
+            - i128::from(before.map(|value| value.0).unwrap_or(0));
+        if delta == 0 {
+            continue;
+        }
+        result.field(
+            "SPL token account balance change",
+            format!(
+                "Mint {mint}; account index {account_index}; owner {}; net change {}",
+                if owner.is_empty() {
+                    "unavailable"
+                } else {
+                    owner
+                },
+                format_signed_token_amount(delta, decimals)
+            ),
+        );
+        changes += 1;
+    }
+    if changes > 0 {
+        result.notices.push(
+            "SPL token values are per-account net balance changes, not proof of direct transfers or wallet ownership."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     if kind == "address" {
         let data = p
@@ -105,12 +227,13 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     } else {
         Some(amount(&data["meta"]["fee"], 9, "SOL")?)
     };
-    let mut result = Lookup::new(Chain::Solana, kind, target, data);
+    let mut result = Lookup::new(Chain::Solana, kind, target, data.clone());
     result.field("Slot", slot);
     result.field("Status", status);
     if let Some(fee) = fee {
         result.field("Fee", fee);
     }
+    append_solana_token_balance_changes(&mut result, &data)?;
     Ok(result)
 }
 
@@ -121,7 +244,6 @@ async fn sui(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     if kind == "address" {
         let data = p.graphql(SUI_ADDRESS, json!({"address":target})).await?;
         let address = found(data["address"].clone())?;
-        // GraphQL returns null when no native balance exists.
         let native_balance = address.get("balance").ok_or_else(bad_provider)?;
         let balance = if native_balance.is_null() {
             "0 SUI".into()
@@ -310,7 +432,6 @@ async fn zcash(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
                 None => return Err(bad_provider()),
             }
         }
-        // validateaddress may include node-wallet metadata; never expose it.
         let public = json!({"address":target,"isvalid":true});
         let mut result = Lookup::new(Chain::Zcash, kind, target, public);
         result.field("Address format", "Validated by node");

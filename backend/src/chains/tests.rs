@@ -329,3 +329,66 @@ async fn invalid_identifiers_are_rejected_before_any_provider_request() {
     assert!(state.calls.lock().unwrap().is_empty());
     task.abort();
 }
+
+
+#[test]
+fn solana_token_balance_deltas_preserve_raw_precision_and_account_context() {
+    let transaction = json!({
+        "meta": {
+            "preTokenBalances": [
+                {"accountIndex": 2, "mint": "MintA", "owner": "WalletA",
+                 "uiTokenAmount": {"amount": "1000001", "decimals": 6}},
+                {"accountIndex": 3, "mint": "MintB", "owner": "WalletA",
+                 "uiTokenAmount": {"amount": "900", "decimals": 2}}
+            ],
+            "postTokenBalances": [
+                {"accountIndex": 2, "mint": "MintA", "owner": "WalletA",
+                 "uiTokenAmount": {"amount": "2250001", "decimals": 6}},
+                {"accountIndex": 4, "mint": "MintC", "owner": "WalletA",
+                 "uiTokenAmount": {"amount": "125", "decimals": 2}}
+            ]
+        }
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_token_balance_changes(&mut lookup, &transaction).unwrap();
+
+    let values: Vec<_> = lookup.fields.iter().map(|field| field.value.as_str()).collect();
+    assert!(values.iter().any(|value| value.contains("MintA")
+        && value.contains("account index 2")
+        && value.contains("+1.25")));
+    assert!(values.iter().any(|value| value.contains("MintB")
+        && value.contains("account index 3")
+        && value.contains("-9")));
+    assert!(values.iter().any(|value| value.contains("MintC")
+        && value.contains("account index 4")
+        && value.contains("+1.25")));
+    assert!(lookup.notices.iter().any(|notice| notice.contains("not proof of direct transfers")));
+}
+
+#[test]
+fn solana_token_balance_deltas_reject_malformed_or_ambiguous_provider_data() {
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+    let malformed = json!({
+        "meta": {
+            "preTokenBalances": [],
+            "postTokenBalances": [{
+                "accountIndex": 1,
+                "mint": "MintA",
+                "uiTokenAmount": {"amount": "not-an-integer", "decimals": 6}
+            }]
+        }
+    });
+    assert!(adapters::append_solana_token_balance_changes(&mut lookup, &malformed).is_err());
+
+    let duplicate = json!({
+        "meta": {
+            "preTokenBalances": [],
+            "postTokenBalances": [
+                {"accountIndex": 1, "mint": "MintA", "uiTokenAmount": {"amount": "1", "decimals": 0}},
+                {"accountIndex": 1, "mint": "MintA", "uiTokenAmount": {"amount": "2", "decimals": 0}}
+            ]
+        }
+    });
+    assert!(adapters::append_solana_token_balance_changes(&mut lookup, &duplicate).is_err());
+}

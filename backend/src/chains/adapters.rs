@@ -132,7 +132,9 @@ pub(super) fn append_solana_token_balance_changes(
     for (account_index, mint) in keys {
         let before = pre.get(&(account_index, mint.clone()));
         let after = post.get(&(account_index, mint.clone()));
-        let decimals = before.map(|value| value.1).or_else(|| after.map(|value| value.1))
+        let decimals = before
+            .map(|value| value.1)
+            .or_else(|| after.map(|value| value.1))
             .ok_or_else(bad_provider)?;
         if before.is_some_and(|value| value.1 != decimals)
             || after.is_some_and(|value| value.1 != decimals)
@@ -144,7 +146,11 @@ pub(super) fn append_solana_token_balance_changes(
         if !before_owner.is_empty() && !after_owner.is_empty() && before_owner != after_owner {
             return Err(bad_provider());
         }
-        let owner = if after_owner.is_empty() { before_owner } else { after_owner };
+        let owner = if after_owner.is_empty() {
+            before_owner
+        } else {
+            after_owner
+        };
         let delta = i128::from(after.map(|value| value.0).unwrap_or(0))
             - i128::from(before.map(|value| value.0).unwrap_or(0));
         if delta == 0 {
@@ -154,7 +160,11 @@ pub(super) fn append_solana_token_balance_changes(
             "SPL token account balance change",
             format!(
                 "Mint {mint}; account index {account_index}; owner {}; net change {}",
-                if owner.is_empty() { "unavailable" } else { owner },
+                if owner.is_empty() {
+                    "unavailable"
+                } else {
+                    owner
+                },
                 format_signed_token_amount(delta, decimals)
             ),
         );

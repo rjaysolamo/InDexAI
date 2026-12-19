@@ -330,7 +330,6 @@ async fn invalid_identifiers_are_rejected_before_any_provider_request() {
     task.abort();
 }
 
-
 #[test]
 fn solana_token_balance_deltas_preserve_raw_precision_and_account_context() {
     let transaction = json!({

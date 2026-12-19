@@ -73,7 +73,11 @@ fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances
     for entry in entries {
         let account_index = entry["accountIndex"].as_u64().ok_or_else(bad_provider)?;
         let mint = entry["mint"].as_str().ok_or_else(bad_provider)?;
-        let owner = entry["owner"].as_str().unwrap_or_default().to_owned();
+        let owner = match entry.get("owner") {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(owner)) => owner.clone(),
+            Some(_) => return Err(bad_provider()),
+        };
         let amount = entry["uiTokenAmount"]["amount"]
             .as_str()
             .ok_or_else(bad_provider)?

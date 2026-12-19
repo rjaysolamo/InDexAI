@@ -116,22 +116,22 @@ pub async fn build_fund_flow(
 
     let transaction_value_decimal = hex_to_decimal(transaction_value)?;
 
-    if transaction_value_decimal != "0" {
-        if let Some(to_address) = &transaction_to {
-            add_node(&mut nodes, &transaction_from).await?;
-            add_node(&mut nodes, to_address).await?;
+    if transaction_value_decimal != "0"
+        && let Some(to_address) = &transaction_to
+    {
+        add_node(&mut nodes, &transaction_from).await?;
+        add_node(&mut nodes, to_address).await?;
 
-            edges.push(FundFlowEdge {
-                from: transaction_from.clone(),
-                to: to_address.clone(),
-                token_address: None,
-                symbol: "ETH".to_string(),
-                decimals: 18,
-                amount: transaction_value_decimal.clone(),
-                human_amount: format_amount(&transaction_value_decimal, 18)?,
-                log_index: None,
-            });
-        }
+        edges.push(FundFlowEdge {
+            from: transaction_from.clone(),
+            to: to_address.clone(),
+            token_address: None,
+            symbol: "ETH".to_string(),
+            decimals: 18,
+            amount: transaction_value_decimal.clone(),
+            human_amount: format_amount(&transaction_value_decimal, 18)?,
+            log_index: None,
+        });
     }
 
     for transfer in transfers {
@@ -196,7 +196,7 @@ fn decode_address(topic: &str) -> Result<String> {
         anyhow::bail!("invalid indexed address topic");
     }
 
-    Ok(format!("0x{}", &value[24..].to_lowercase()))
+    Ok(format!("0x{}", value[24..].to_lowercase()))
 }
 
 fn parse_hex_u64(value: &str) -> Result<u64> {

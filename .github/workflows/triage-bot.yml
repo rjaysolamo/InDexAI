@@ -1,0 +1,89 @@
+name: GitHub Triage Bot
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+  contents: read
+
+jobs:
+  triage:
+    name: Label and guide contributions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Classify issue or pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const isPullRequest = context.eventName === "pull_request_target";
+            const item = isPullRequest ? context.payload.pull_request : context.payload.issue;
+            const text = String(item.title || "") + "\n" + String(item.body || "");
+            const normalized = text.toLowerCase();
+
+            const rules = [
+              ["chain:solana", /solana|\bspl\b|token-2022|\bsol\b/],
+              ["chain:ethereum", /ethereum|\bevm\b|erc-20|\berc20\b/],
+              ["area:backend", /rust|axum|api|indexer|rpc|database|postgres/],
+              ["area:frontend", /next\.js|typescript|frontend|dashboard|react/],
+              ["area:ai", /\bai\b|model|inference|prompt|agent/],
+              ["type:bug", /bug|regression|broken|fails|error|incorrect/],
+              ["type:feature", /feature|enhancement|proposal|support for/],
+              ["security", /security|vulnerability|exploit|credential|secret/],
+            ];
+
+            const selected = rules.filter((rule) => rule[1].test(normalized)).map((rule) => rule[0]);
+            if (selected.length === 0) selected.push("needs-triage");
+
+            const existing = await github.rest.issues.listLabelsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100
+            });
+            const known = new Set(existing.data.map((label) => label.name));
+
+            for (const name of selected) {
+              if (!known.has(name)) {
+                await github.rest.issues.createLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  name,
+                  color: name === "security" ? "b60205" : "1d76db",
+                  description: "Automatically applied by the InDexAI triage bot"
+                });
+              }
+            }
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: item.number,
+              labels: selected
+            });
+
+            const body = isPullRequest
+              ? [
+                  "Thanks for contributing to InDexAI.",
+                  "",
+                  "The triage bot added topic labels. A maintainer will review this pull request.",
+                  "",
+                  "Please ensure the PR explains:",
+                  "- What changed and why",
+                  "- Tests and exact validation commands",
+                  "- Chain/network coverage and known limitations",
+                  "- Any security or data-model impact",
+                  "",
+                  "Required CI checks must pass before merge. The bot does not approve or merge pull requests."
+                ].join("\n")
+              : "Thanks for opening an InDexAI issue. The triage bot added topic labels. Please include the affected chain and network, expected versus actual behavior, and sanitized reproduction details. Never post credentials, private keys, seed phrases, or private investigation data.";
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: item.number,
+              body
+            });

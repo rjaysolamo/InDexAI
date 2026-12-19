@@ -58,8 +58,8 @@ fn history_error(result: &mut Lookup) {
     result.notices.push("Activity could not be loaded. The balance or details shown above are still available; retry to request activity again.".into());
 }
 
-type TokenBalanceKey = (u64, String, String);
-type TokenBalances = BTreeMap<TokenBalanceKey, (u64, u64)>;
+type TokenBalanceKey = (u64, String);
+type TokenBalances = BTreeMap<TokenBalanceKey, (u64, u64, String)>;
 
 fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances>> {
     let Some(value) = meta.get(key) else {
@@ -73,7 +73,7 @@ fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances
     for entry in entries {
         let account_index = entry["accountIndex"].as_u64().ok_or_else(bad_provider)?;
         let mint = entry["mint"].as_str().ok_or_else(bad_provider)?;
-        let owner = entry["owner"].as_str().unwrap_or_default();
+        let owner = entry["owner"].as_str().unwrap_or_default().to_owned();
         let amount = entry["uiTokenAmount"]["amount"]
             .as_str()
             .ok_or_else(bad_provider)?
@@ -83,8 +83,10 @@ fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances
             .as_u64()
             .filter(|value| *value <= 38)
             .ok_or_else(bad_provider)?;
-        let key = (account_index, mint.to_owned(), owner.to_owned());
-        if balances.insert(key, (amount, decimals)).is_some() {
+        if balances
+            .insert((account_index, mint.to_owned()), (amount, decimals, owner))
+            .is_some()
+        {
             return Err(bad_provider());
         }
     }
@@ -123,15 +125,24 @@ pub(super) fn append_solana_token_balance_changes(
 
     let keys: std::collections::BTreeSet<_> = pre.keys().chain(post.keys()).cloned().collect();
     let mut changes = 0;
-    for (account_index, mint, owner) in keys {
-        let (before, decimals) = pre.get(&(account_index, mint.clone(), owner.clone()))
-            .copied().unwrap_or((0, post.get(&(account_index, mint.clone(), owner.clone())).map(|v| v.1).unwrap_or(0)));
-        let (after, post_decimals) = post.get(&(account_index, mint.clone(), owner.clone()))
-            .copied().unwrap_or((0, decimals));
-        if decimals != post_decimals {
+    for (account_index, mint) in keys {
+        let before = pre.get(&(account_index, mint.clone()));
+        let after = post.get(&(account_index, mint.clone()));
+        let decimals = before.map(|value| value.1).or_else(|| after.map(|value| value.1))
+            .ok_or_else(bad_provider)?;
+        if before.is_some_and(|value| value.1 != decimals)
+            || after.is_some_and(|value| value.1 != decimals)
+        {
             return Err(bad_provider());
         }
-        let delta = i128::from(after) - i128::from(before);
+        let before_owner = before.map(|value| value.2.as_str()).unwrap_or_default();
+        let after_owner = after.map(|value| value.2.as_str()).unwrap_or_default();
+        if !before_owner.is_empty() && !after_owner.is_empty() && before_owner != after_owner {
+            return Err(bad_provider());
+        }
+        let owner = if after_owner.is_empty() { before_owner } else { after_owner };
+        let delta = i128::from(after.map(|value| value.0).unwrap_or(0))
+            - i128::from(before.map(|value| value.0).unwrap_or(0));
         if delta == 0 {
             continue;
         }
@@ -139,7 +150,7 @@ pub(super) fn append_solana_token_balance_changes(
             "SPL token account balance change",
             format!(
                 "Mint {mint}; account index {account_index}; owner {}; net change {}",
-                if owner.is_empty() { "unavailable" } else { &owner },
+                if owner.is_empty() { "unavailable" } else { owner },
                 format_signed_token_amount(delta, decimals)
             ),
         );

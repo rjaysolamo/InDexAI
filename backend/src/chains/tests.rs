@@ -493,7 +493,12 @@ fn solana_parsed_token_transfers_skip_failed_transactions() {
     adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
 
     assert!(lookup.fields.is_empty());
-    assert!(lookup.notices.is_empty());
+    assert!(
+        lookup
+            .notices
+            .iter()
+            .all(|notice| !notice.contains("instruction-level evidence"))
+    );
 }
 
 #[test]

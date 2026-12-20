@@ -260,7 +260,9 @@ pub(super) fn append_solana_token_transfers(
                     instruction,
                     &format!("inner instruction {parent_index}:{inner_index}"),
                 )?;
-                transfers += usize::from(result.fields.len() > before);
+                if result.fields.len() > before {
+            transfers += 1;
+        }
             }
         }
     }

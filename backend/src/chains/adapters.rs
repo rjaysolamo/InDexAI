@@ -196,16 +196,44 @@ fn append_solana_token_instruction(
     if !["transfer", "transferChecked"].contains(&instruction_type) {
         return Ok(());
     }
-    let info = parsed.get("info").filter(|value| value.is_object()).ok_or_else(bad_provider)?;
+    let info = parsed
+        .get("info")
+        .filter(|value| value.is_object())
+        .ok_or_else(bad_provider)?;
     let source = info["source"].as_str().ok_or_else(bad_provider)?;
     let destination = info["destination"].as_str().ok_or_else(bad_provider)?;
     let (raw_amount, mint, decimals) = if instruction_type == "transferChecked" {
-        let token_amount = info.get("tokenAmount").filter(|value| value.is_object()).ok_or_else(bad_provider)?;
-        let raw_amount = token_amount["amount"].as_str().ok_or_else(bad_provider)?.to_owned();
-        let decimals = token_amount["decimals"].as_u64().filter(|value| *value <= u64::from(u8::MAX)).ok_or_else(bad_provider)?;
-        (raw_amount, Some(info["mint"].as_str().ok_or_else(bad_provider)?.to_owned()), Some(decimals))
+        let token_amount = info
+            .get("tokenAmount")
+            .filter(|value| value.is_object())
+            .ok_or_else(bad_provider)?;
+        let raw_amount = token_amount["amount"]
+            .as_str()
+            .ok_or_else(bad_provider)?
+            .to_owned();
+        let decimals = token_amount["decimals"]
+            .as_u64()
+            .filter(|value| *value <= u64::from(u8::MAX))
+            .ok_or_else(bad_provider)?;
+        (
+            raw_amount,
+            Some(
+                info["mint"]
+                    .as_str()
+                    .ok_or_else(bad_provider)?
+                    .to_owned(),
+            ),
+            Some(decimals),
+        )
     } else {
-        (info["amount"].as_str().ok_or_else(bad_provider)?.to_owned(), info.get("mint").and_then(Value::as_str).map(str::to_owned), None)
+        (
+            info["amount"]
+                .as_str()
+                .ok_or_else(bad_provider)?
+                .to_owned(),
+            info.get("mint").and_then(Value::as_str).map(str::to_owned),
+            None,
+        )
     };
     if raw_amount.is_empty() || !raw_amount.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(bad_provider());
@@ -250,7 +278,10 @@ pub(super) fn append_solana_token_transfers(
         }
     }
 
-    if let Some(groups) = meta.get("innerInstructions").filter(|value| !value.is_null()) {
+    if let Some(groups) = meta
+        .get("innerInstructions")
+        .filter(|value| !value.is_null())
+    {
         for group in rows(groups)? {
             let parent_index = group["index"].as_u64().ok_or_else(bad_provider)?;
             for (inner_index, instruction) in rows(&group["instructions"])?.iter().enumerate() {
@@ -261,8 +292,8 @@ pub(super) fn append_solana_token_transfers(
                     &format!("inner instruction {parent_index}:{inner_index}"),
                 )?;
                 if result.fields.len() > before {
-            transfers += 1;
-        }
+                    transfers += 1;
+                }
             }
         }
     }

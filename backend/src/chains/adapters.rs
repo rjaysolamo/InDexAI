@@ -179,7 +179,6 @@ pub(super) fn append_solana_token_balance_changes(
     Ok(())
 }
 
-
 fn append_solana_token_instruction(
     result: &mut Lookup,
     instruction: &Value,
@@ -217,20 +216,12 @@ fn append_solana_token_instruction(
             .ok_or_else(bad_provider)?;
         (
             raw_amount,
-            Some(
-                info["mint"]
-                    .as_str()
-                    .ok_or_else(bad_provider)?
-                    .to_owned(),
-            ),
+            Some(info["mint"].as_str().ok_or_else(bad_provider)?.to_owned()),
             Some(decimals),
         )
     } else {
         (
-            info["amount"]
-                .as_str()
-                .ok_or_else(bad_provider)?
-                .to_owned(),
+            info["amount"].as_str().ok_or_else(bad_provider)?.to_owned(),
             info.get("mint").and_then(Value::as_str).map(str::to_owned),
             None,
         )

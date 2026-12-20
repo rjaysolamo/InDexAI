@@ -245,7 +245,9 @@ pub(super) fn append_solana_token_transfers(
     for (index, instruction) in instructions.iter().enumerate() {
         let before = result.fields.len();
         append_solana_token_instruction(result, instruction, &format!("instruction {index}"))?;
-        transfers += usize::from(result.fields.len() > before);
+        if result.fields.len() > before {
+            transfers += 1;
+        }
     }
 
     if let Some(groups) = meta.get("innerInstructions").filter(|value| !value.is_null()) {

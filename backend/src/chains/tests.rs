@@ -401,7 +401,6 @@ fn solana_token_balance_deltas_reject_malformed_or_ambiguous_provider_data() {
     assert!(adapters::append_solana_token_balance_changes(&mut lookup, &duplicate).is_err());
 }
 
-
 #[test]
 fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
     let transaction = json!({
@@ -443,7 +442,11 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
 
     adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
 
-    let values: Vec<_> = lookup.fields.iter().map(|field| field.value.as_str()).collect();
+    let values: Vec<_> = lookup
+        .fields
+        .iter()
+        .map(|field| field.value.as_str())
+        .collect();
     assert!(values.iter().any(|value| {
         value.contains("spl-token transferChecked")
             && value.contains("instruction 0")
@@ -457,7 +460,12 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
             && value.contains("raw amount 9007199254740993")
             && value.contains("decimals unavailable")
     }));
-    assert!(lookup.notices.iter().any(|notice| notice.contains("instruction-level evidence")));
+    assert!(
+        lookup
+            .notices
+            .iter()
+            .any(|notice| notice.contains("instruction-level evidence"))
+    );
 }
 
 #[test]

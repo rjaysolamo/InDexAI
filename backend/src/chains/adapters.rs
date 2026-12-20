@@ -179,6 +179,99 @@ pub(super) fn append_solana_token_balance_changes(
     Ok(())
 }
 
+
+fn append_solana_token_instruction(
+    result: &mut Lookup,
+    instruction: &Value,
+    location: &str,
+) -> Result<()> {
+    let Some(parsed) = instruction.get("parsed") else {
+        return Ok(());
+    };
+    let program = instruction["program"].as_str().ok_or_else(bad_provider)?;
+    if !["spl-token", "spl-token-2022"].contains(&program) {
+        return Ok(());
+    }
+    let instruction_type = parsed["type"].as_str().ok_or_else(bad_provider)?;
+    if !["transfer", "transferChecked"].contains(&instruction_type) {
+        return Ok(());
+    }
+    let info = parsed.get("info").filter(|value| value.is_object()).ok_or_else(bad_provider)?;
+    let source = scalar(&info["source"])?;
+    let destination = scalar(&info["destination"])?;
+    let (raw_amount, mint, decimals) = if instruction_type == "transferChecked" {
+        let token_amount = info.get("tokenAmount").filter(|value| value.is_object()).ok_or_else(bad_provider)?;
+        let raw_amount = scalar(&token_amount["amount"])?;
+        let decimals = token_amount["decimals"].as_u64().filter(|value| *value <= u64::from(u8::MAX)).ok_or_else(bad_provider)?;
+        (raw_amount, Some(scalar(&info["mint"])?), Some(decimals))
+    } else {
+        (scalar(&info["amount"])?, info.get("mint").and_then(Value::as_str).map(str::to_owned), None)
+    };
+    if raw_amount.is_empty() || !raw_amount.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(bad_provider());
+    }
+
+    result.field(
+        "Executed SPL token instruction",
+        format!(
+            "{program} {instruction_type}; {location}; source {source}; destination {destination}; mint {}; raw amount {raw_amount}; decimals {}",
+            mint.as_deref().unwrap_or("unavailable"),
+            decimals.map_or_else(|| "unavailable".into(), |value| value.to_string())
+        ),
+    );
+    Ok(())
+}
+
+pub(super) fn append_solana_token_transfers(
+    result: &mut Lookup,
+    transaction: &Value,
+) -> Result<()> {
+    let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
+        return Ok(());
+    };
+    // Failed transactions record attempted instructions, not executed transfers.
+    if !meta.get("err").is_some_and(Value::is_null) {
+        return Ok(());
+    }
+    let Some(instructions) = transaction
+        .get("transaction")
+        .and_then(|value| value.get("message"))
+        .and_then(|value| value.get("instructions"))
+    else {
+        return Ok(());
+    };
+    let instructions = rows(instructions)?;
+    let mut transfers = 0;
+    for (index, instruction) in instructions.iter().enumerate() {
+        let before = result.fields.len();
+        append_solana_token_instruction(result, instruction, &format!("instruction {index}"))?;
+        transfers += usize::from(result.fields.len() > before);
+    }
+
+    if let Some(groups) = meta.get("innerInstructions").filter(|value| !value.is_null()) {
+        for group in rows(groups)? {
+            let parent_index = group["index"].as_u64().ok_or_else(bad_provider)?;
+            for (inner_index, instruction) in rows(&group["instructions"])?.iter().enumerate() {
+                let before = result.fields.len();
+                append_solana_token_instruction(
+                    result,
+                    instruction,
+                    &format!("inner instruction {parent_index}:{inner_index}"),
+                )?;
+                transfers += usize::from(result.fields.len() > before);
+            }
+        }
+    }
+
+    if transfers > 0 {
+        result.notices.push(
+            "Parsed SPL Token and Token-2022 instructions are instruction-level evidence. Raw amounts are base units; transfer instructions are shown only for successful transactions."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     if kind == "address" {
         let data = p
@@ -234,6 +327,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
         result.field("Fee", fee);
     }
     append_solana_token_balance_changes(&mut result, &data)?;
+    append_solana_token_transfers(&mut result, &data)?;
     Ok(result)
 }
 

@@ -500,7 +500,7 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
                         "info": {
                             "source": "SourceAccount",
                             "destination": "DestinationAccount",
-                            "amount": "1.5"
+                            "amount": 15
                         }
                     }
                 }]

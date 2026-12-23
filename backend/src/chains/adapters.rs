@@ -444,7 +444,10 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     }
     if let Some(key) = data
         .pointer("/transaction/message/accountKeys/0")
-        .and_then(|key| key.as_str().or_else(|| key.get("pubkey").and_then(Value::as_str)))
+        .and_then(|key| {
+            key.as_str()
+                .or_else(|| key.get("pubkey").and_then(Value::as_str))
+        })
     {
         result.field("Fee payer", key);
     }

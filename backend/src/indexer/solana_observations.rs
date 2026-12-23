@@ -50,10 +50,12 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
     let mut tx = pool.begin().await?;
     let current = sqlx::query_as::<_, (String, String, String)>(
         "SELECT blockhash, commitment, status FROM solana_observations \
-         WHERE cluster = $1 AND signature = $2 AND status = 'canonical' FOR UPDATE",
+         WHERE cluster = $1 AND signature = $2 AND (status = 'canonical' OR blockhash = $3) \
+         ORDER BY (status = 'canonical') DESC LIMIT 1 FOR UPDATE",
     )
     .bind(&observation.cluster)
     .bind(&observation.signature)
+    .bind(&observation.blockhash)
     .fetch_optional(&mut *tx)
     .await?;
 
@@ -127,6 +129,13 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
 
 /// Explicitly invalidate the current canonical observation after fork evidence.
 pub async fn orphan(pool: &PgPool, cluster: &str, signature: &str, blockhash: &str, provider: &str) -> Result<bool> {
+    if !["mainnet-beta", "devnet", "testnet"].contains(&cluster)
+        || signature.is_empty()
+        || blockhash.is_empty()
+        || provider.is_empty()
+    {
+        bail!("invalid Solana orphan observation");
+    }
     let mut tx = pool.begin().await?;
     let current = sqlx::query_as::<_, (String, String)>(
         "SELECT commitment, status FROM solana_observations \

@@ -442,6 +442,12 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     if let Some(fee) = fee {
         result.field("Fee", fee);
     }
+    if let Some(key) = data
+        .pointer("/transaction/message/accountKeys/0")
+        .and_then(|key| key.as_str().or_else(|| key.get("pubkey").and_then(Value::as_str)))
+    {
+        result.field("Fee payer", key);
+    }
     append_solana_native_transfers(&mut result, &data)?;
     append_solana_token_balance_changes(&mut result, &data)?;
     append_solana_token_transfers(&mut result, &data)?;

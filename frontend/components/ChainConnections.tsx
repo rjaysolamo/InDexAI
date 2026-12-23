@@ -21,7 +21,7 @@ export default function ChainConnections() {
             if (chain.configured) {
               try {
                 const data = await getChainStatus(chain.chain);
-                status = `Connected · Latest ${chain.chain === "solana" ? "slot" : chain.chain === "sui" ? "checkpoint" : chain.chain === "aptos" ? "version" : "height"}: ${data.position}`;
+                status = `Connected · Latest ${chain.chain === "solana" ? "slot" : "height"}: ${data.position}`;
               } catch {
                 status = "Provider unavailable — retry connection";
               }

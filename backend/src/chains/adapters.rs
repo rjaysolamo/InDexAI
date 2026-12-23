@@ -172,6 +172,102 @@ pub(super) fn append_solana_token_balance_changes(
     Ok(())
 }
 
+fn append_solana_native_instruction(
+    result: &mut Lookup,
+    instruction: &Value,
+    location: &str,
+) -> Result<bool> {
+    if instruction.get("program").and_then(Value::as_str) != Some("system") {
+        return Ok(false);
+    }
+    let Some(parsed) = instruction.get("parsed") else {
+        return Ok(false);
+    };
+    if parsed.get("type").and_then(Value::as_str) != Some("transfer") {
+        return Ok(false);
+    }
+    let info = parsed
+        .get("info")
+        .filter(|value| value.is_object())
+        .ok_or_else(bad_provider)?;
+    let source = info
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or_else(bad_provider)?;
+    let destination = info
+        .get("destination")
+        .and_then(Value::as_str)
+        .ok_or_else(bad_provider)?;
+    let lamports = info
+        .get("lamports")
+        .and_then(Value::as_u64)
+        .ok_or_else(bad_provider)?;
+    result.field(
+        "Executed native SOL transfer",
+        format!(
+            "{location}; source {source}; destination {destination}; amount {}",
+            amount(&json!(lamports.to_string()), 9, "SOL")?
+        ),
+    );
+    Ok(true)
+}
+
+pub(super) fn append_solana_native_transfers(
+    result: &mut Lookup,
+    transaction: &Value,
+) -> Result<()> {
+    let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
+        return Ok(());
+    };
+    if !meta.get("err").is_some_and(Value::is_null) {
+        return Ok(());
+    }
+    let Some(instructions) = transaction
+        .get("transaction")
+        .and_then(|value| value.get("message"))
+        .and_then(|value| value.get("instructions"))
+    else {
+        return Ok(());
+    };
+    let mut transfers = 0;
+    for (index, instruction) in rows(instructions)?.iter().enumerate() {
+        if append_solana_native_instruction(result, instruction, &format!("instruction {index}"))? {
+            transfers += 1;
+        }
+    }
+    if let Some(groups) = meta
+        .get("innerInstructions")
+        .filter(|value| !value.is_null())
+    {
+        for group in rows(groups)? {
+            let parent_index = group
+                .get("index")
+                .and_then(Value::as_u64)
+                .ok_or_else(bad_provider)?;
+            for (inner_index, instruction) in
+                rows(group.get("instructions").ok_or_else(bad_provider)?)?
+                    .iter()
+                    .enumerate()
+            {
+                if append_solana_native_instruction(
+                    result,
+                    instruction,
+                    &format!("inner instruction {parent_index}:{inner_index}"),
+                )? {
+                    transfers += 1;
+                }
+            }
+        }
+    }
+    if transfers > 0 {
+        result.notices.push(
+            "Native SOL transfers are parsed from successful System Program instructions; amounts are exact lamports converted for display."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 fn append_solana_token_instruction(
     result: &mut Lookup,
     instruction: &Value,
@@ -346,6 +442,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     if let Some(fee) = fee {
         result.field("Fee", fee);
     }
+    append_solana_native_transfers(&mut result, &data)?;
     append_solana_token_balance_changes(&mut result, &data)?;
     append_solana_token_transfers(&mut result, &data)?;
     Ok(result)

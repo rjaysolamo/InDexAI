@@ -218,7 +218,8 @@ mod tests {
     #[test]
     fn malformed_raw_amount_is_rejected() {
         let mut value = transaction();
-        value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] = serde_json::json!("1.25");
+        value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] =
+            serde_json::json!("1.25");
         assert!(parse_token_transfers(&value).is_err());
     }
 
@@ -227,6 +228,10 @@ mod tests {
         let mut value = transaction();
         value["transaction"]["message"]["instructions"][0]["program"] = serde_json::json!("system");
         value["meta"]["innerInstructions"] = serde_json::json!([]);
-        assert!(parse_token_transfers(&value).expect("unrelated instruction").is_empty());
+        assert!(
+            parse_token_transfers(&value)
+                .expect("unrelated instruction")
+                .is_empty()
+        );
     }
 }

@@ -400,3 +400,128 @@ fn solana_token_balance_deltas_reject_malformed_or_ambiguous_provider_data() {
     });
     assert!(adapters::append_solana_token_balance_changes(&mut lookup, &duplicate).is_err());
 }
+
+#[test]
+fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
+    let transaction = json!({
+        "transaction": {
+            "message": {
+                "instructions": [{
+                    "program": "spl-token",
+                    "parsed": {
+                        "type": "transferChecked",
+                        "info": {
+                            "source": "SourceAccount",
+                            "destination": "DestinationAccount",
+                            "mint": "TokenMint",
+                            "tokenAmount": {"amount": "123456789", "decimals": 6}
+                        }
+                    }
+                }]
+            }
+        },
+        "meta": {
+            "err": null,
+            "innerInstructions": [{
+                "index": 2,
+                "instructions": [{
+                    "program": "spl-token-2022",
+                    "parsed": {
+                        "type": "transfer",
+                        "info": {
+                            "source": "InnerSource",
+                            "destination": "InnerDestination",
+                            "amount": "9007199254740993"
+                        }
+                    }
+                }]
+            }]
+        }
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
+
+    let values: Vec<_> = lookup
+        .fields
+        .iter()
+        .map(|field| field.value.as_str())
+        .collect();
+    assert!(values.iter().any(|value| {
+        value.contains("spl-token transferChecked")
+            && value.contains("instruction 0")
+            && value.contains("TokenMint")
+            && value.contains("raw amount 123456789")
+            && value.contains("decimals 6")
+    }));
+    assert!(values.iter().any(|value| {
+        value.contains("spl-token-2022 transfer")
+            && value.contains("inner instruction 2:0")
+            && value.contains("raw amount 9007199254740993")
+            && value.contains("decimals unavailable")
+    }));
+    assert!(
+        lookup
+            .notices
+            .iter()
+            .any(|notice| notice.contains("instruction-level evidence"))
+    );
+}
+
+#[test]
+fn solana_parsed_token_transfers_skip_failed_transactions() {
+    let transaction = json!({
+        "transaction": {
+            "message": {
+                "instructions": [{
+                    "program": "spl-token",
+                    "parsed": {
+                        "type": "transfer",
+                        "info": {
+                            "source": "SourceAccount",
+                            "destination": "DestinationAccount",
+                            "amount": "100"
+                        }
+                    }
+                }]
+            }
+        },
+        "meta": {"err": {"InstructionError": [0, "Custom"]}}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.is_empty());
+    assert!(
+        lookup
+            .notices
+            .iter()
+            .all(|notice| !notice.contains("instruction-level evidence"))
+    );
+}
+
+#[test]
+fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
+    let transaction = json!({
+        "transaction": {
+            "message": {
+                "instructions": [{
+                    "program": "spl-token",
+                    "parsed": {
+                        "type": "transfer",
+                        "info": {
+                            "source": "SourceAccount",
+                            "destination": "DestinationAccount",
+                            "amount": 15
+                        }
+                    }
+                }]
+            }
+        },
+        "meta": {"err": null}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    assert!(adapters::append_solana_token_transfers(&mut lookup, &transaction).is_err());
+}

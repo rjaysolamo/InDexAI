@@ -73,7 +73,7 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
         if status == "orphaned" {
             bail!("orphaned Solana observations cannot be promoted");
         }
-        if commitment_rank(&observation.commitment) <= commitment_rank(&commitment).unwrap_or(0) {
+        if commitment_rank(&observation.commitment).unwrap_or(0) <= commitment_rank(&commitment).unwrap_or(0) {
             tx.commit().await?;
             return Ok(false);
         }
@@ -217,7 +217,7 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
 
     if let Some((blockhash, commitment, _)) = current {
         if blockhash == observation.blockhash {
-            if commitment_rank(&observation.commitment) <= commitment_rank(&commitment).unwrap_or(0)
+            if commitment_rank(&observation.commitment).unwrap_or(0) <= commitment_rank(&commitment).unwrap_or(0)
             {
                 tx.commit().await?;
                 return Ok(false);

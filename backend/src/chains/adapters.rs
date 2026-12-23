@@ -228,9 +228,18 @@ fn append_solana_lifecycle_instruction(
         && ["createAccount", "createAccountWithSeed"].contains(&instruction_type.unwrap_or(""))
     {
         let info = info.ok_or_else(bad_provider)?;
-        let source = info.get("source").and_then(Value::as_str).ok_or_else(bad_provider)?;
-        let account = info.get("newAccount").and_then(Value::as_str).ok_or_else(bad_provider)?;
-        let lamports = info.get("lamports").and_then(Value::as_u64).ok_or_else(bad_provider)?;
+        let source = info
+            .get("source")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
+        let account = info
+            .get("newAccount")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
+        let lamports = info
+            .get("lamports")
+            .and_then(Value::as_u64)
+            .ok_or_else(bad_provider)?;
         result.field(
             "Executed SOL account creation funding",
             format!(
@@ -245,8 +254,14 @@ fn append_solana_lifecycle_instruction(
         && instruction_type == Some("closeAccount")
     {
         let info = info.ok_or_else(bad_provider)?;
-        let account = info.get("account").and_then(Value::as_str).ok_or_else(bad_provider)?;
-        let destination = info.get("destination").and_then(Value::as_str).ok_or_else(bad_provider)?;
+        let account = info
+            .get("account")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
+        let destination = info
+            .get("destination")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
         result.field(
             "Executed token account closure",
             format!("{program}; {location}; closed account {account}; rent destination {destination}; refund amount unavailable from instruction"),
@@ -275,14 +290,28 @@ pub(super) fn append_solana_account_lifecycle(
     };
     let mut lifecycle = 0;
     for (index, instruction) in rows(instructions)?.iter().enumerate() {
-        if append_solana_lifecycle_instruction(result, instruction, &format!("instruction {index}"))? {
+        if append_solana_lifecycle_instruction(
+            result,
+            instruction,
+            &format!("instruction {index}"),
+        )? {
             lifecycle += 1;
         }
     }
-    if let Some(groups) = meta.get("innerInstructions").filter(|value| !value.is_null()) {
+    if let Some(groups) = meta
+        .get("innerInstructions")
+        .filter(|value| !value.is_null())
+    {
         for group in rows(groups)? {
-            let parent_index = group.get("index").and_then(Value::as_u64).ok_or_else(bad_provider)?;
-            for (inner_index, instruction) in rows(group.get("instructions").ok_or_else(bad_provider)?)?.iter().enumerate() {
+            let parent_index = group
+                .get("index")
+                .and_then(Value::as_u64)
+                .ok_or_else(bad_provider)?;
+            for (inner_index, instruction) in
+                rows(group.get("instructions").ok_or_else(bad_provider)?)?
+                    .iter()
+                    .enumerate()
+            {
                 if append_solana_lifecycle_instruction(
                     result,
                     instruction,

@@ -231,11 +231,7 @@ pub(super) fn append_solana_native_transfers(
     };
     let mut transfers = 0;
     for (index, instruction) in rows(instructions)?.iter().enumerate() {
-        if append_solana_native_instruction(
-            result,
-            instruction,
-            &format!("instruction {index}"),
-        )? {
+        if append_solana_native_instruction(result, instruction, &format!("instruction {index}"))? {
             transfers += 1;
         }
     }
@@ -248,11 +244,10 @@ pub(super) fn append_solana_native_transfers(
                 .get("index")
                 .and_then(Value::as_u64)
                 .ok_or_else(bad_provider)?;
-            for (inner_index, instruction) in rows(
-                group.get("instructions").ok_or_else(bad_provider)?,
-            )?
-            .iter()
-            .enumerate()
+            for (inner_index, instruction) in
+                rows(group.get("instructions").ok_or_else(bad_provider)?)?
+                    .iter()
+                    .enumerate()
             {
                 if append_solana_native_instruction(
                     result,

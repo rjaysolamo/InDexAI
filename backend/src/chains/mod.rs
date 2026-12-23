@@ -24,12 +24,7 @@ pub enum Chain {
     Monero,
 }
 impl Chain {
-    const ALL: [Self; 4] = [
-        Self::Solana,
-        Self::Bitcoin,
-        Self::Zcash,
-        Self::Monero,
-    ];
+    const ALL: [Self; 4] = [Self::Solana, Self::Bitcoin, Self::Zcash, Self::Monero];
     fn slug(self) -> &'static str {
         match self {
             Self::Solana => "solana",

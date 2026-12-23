@@ -97,20 +97,4 @@ impl Provider {
         }
         body.get("result").cloned().ok_or_else(bad_provider)
     }
-    pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
-        let response = self
-            .rest("", Some(json!({"query":query,"variables":variables})))
-            .await?;
-        if response["errors"]
-            .as_array()
-            .is_some_and(|errors| !errors.is_empty())
-        {
-            return Err(bad_provider());
-        }
-        response
-            .get("data")
-            .filter(|v| v.is_object())
-            .cloned()
-            .ok_or_else(bad_provider)
-    }
 }

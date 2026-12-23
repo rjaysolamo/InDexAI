@@ -186,10 +186,22 @@ fn append_solana_native_instruction(
     if parsed.get("type").and_then(Value::as_str) != Some("transfer") {
         return Ok(false);
     }
-    let info = parsed.get("info").filter(|value| value.is_object()).ok_or_else(bad_provider)?;
-    let source = info.get("source").and_then(Value::as_str).ok_or_else(bad_provider)?;
-    let destination = info.get("destination").and_then(Value::as_str).ok_or_else(bad_provider)?;
-    let lamports = info.get("lamports").and_then(Value::as_u64).ok_or_else(bad_provider)?;
+    let info = parsed
+        .get("info")
+        .filter(|value| value.is_object())
+        .ok_or_else(bad_provider)?;
+    let source = info
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or_else(bad_provider)?;
+    let destination = info
+        .get("destination")
+        .and_then(Value::as_str)
+        .ok_or_else(bad_provider)?;
+    let lamports = info
+        .get("lamports")
+        .and_then(Value::as_u64)
+        .ok_or_else(bad_provider)?;
     result.field(
         "Executed native SOL transfer",
         format!(
@@ -219,14 +231,29 @@ pub(super) fn append_solana_native_transfers(
     };
     let mut transfers = 0;
     for (index, instruction) in rows(instructions)?.iter().enumerate() {
-        if append_solana_native_instruction(result, instruction, &format!("instruction {index}"))? {
+        if append_solana_native_instruction(
+            result,
+            instruction,
+            &format!("instruction {index}"),
+        )? {
             transfers += 1;
         }
     }
-    if let Some(groups) = meta.get("innerInstructions").filter(|value| !value.is_null()) {
+    if let Some(groups) = meta
+        .get("innerInstructions")
+        .filter(|value| !value.is_null())
+    {
         for group in rows(groups)? {
-            let parent_index = group.get("index").and_then(Value::as_u64).ok_or_else(bad_provider)?;
-            for (inner_index, instruction) in rows(group.get("instructions").ok_or_else(bad_provider)?)?.iter().enumerate() {
+            let parent_index = group
+                .get("index")
+                .and_then(Value::as_u64)
+                .ok_or_else(bad_provider)?;
+            for (inner_index, instruction) in rows(
+                group.get("instructions").ok_or_else(bad_provider)?,
+            )?
+            .iter()
+            .enumerate()
+            {
                 if append_solana_native_instruction(
                     result,
                     instruction,

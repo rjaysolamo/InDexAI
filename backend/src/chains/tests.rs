@@ -293,6 +293,61 @@ async fn invalid_identifiers_are_rejected_before_any_provider_request() {
 }
 
 #[test]
+fn solana_native_transfers_include_outer_and_inner_successful_instructions() {
+    let transaction = json!({
+        "meta": {
+            "err": null,
+            "innerInstructions": [{
+                "index": 0,
+                "instructions": [{
+                    "program": "system",
+                    "parsed": {"type": "transfer", "info": {
+                        "source": "InnerSource",
+                        "destination": "InnerDestination",
+                        "lamports": 250000000
+                    }}
+                }]
+            }]
+        },
+        "transaction": {"message": {"instructions": [{
+            "program": "system",
+            "parsed": {"type": "transfer", "info": {
+                "source": "Source",
+                "destination": "Destination",
+                "lamports": 1234567890
+            }}
+        }]}}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+    adapters::append_solana_native_transfers(&mut lookup, &transaction).unwrap();
+    let transfers: Vec<_> = lookup.fields.iter()
+        .filter(|field| field.label == "Executed native SOL transfer")
+        .map(|field| field.value.as_str())
+        .collect();
+    assert_eq!(transfers.len(), 2);
+    assert!(transfers.iter().any(|value| value.contains("Source")
+        && value.contains("1.23456789 SOL")));
+    assert!(transfers.iter().any(|value| value.contains("InnerSource")
+        && value.contains("0.25 SOL")));
+}
+
+#[test]
+fn solana_failed_transactions_do_not_report_attempted_native_transfers() {
+    let transaction = json!({
+        "meta": {"err": {"InstructionError": [0, "Custom"]}},
+        "transaction": {"message": {"instructions": [{
+            "program": "system",
+            "parsed": {"type": "transfer", "info": {
+                "source": "Source", "destination": "Destination", "lamports": 1000000000
+            }}
+        }]}}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+    adapters::append_solana_native_transfers(&mut lookup, &transaction).unwrap();
+    assert!(lookup.fields.iter().all(|field| field.label != "Executed native SOL transfer"));
+}
+
+#[test]
 fn solana_token_balance_deltas_preserve_raw_precision_and_account_context() {
     let transaction = json!({
         "meta": {

@@ -43,7 +43,7 @@ export function validIdentifier(
   if (!value || value.length > 1024) return false;
   if (kind === "transaction") {
     if (chain === "solana") return base58Size(value, 64);
-    return chain === "ethereum" || chain === "aptos"
+    return chain === "ethereum"
       ? /^0x[\da-fA-F]{64}$/.test(value)
       : /^[\da-fA-F]{64}$/.test(value);
   }
@@ -52,9 +52,6 @@ export function validIdentifier(
       return /^0x[\da-fA-F]{40}$/.test(value);
     case "solana":
       return base58Size(value, 32);
-    case "sui":
-    case "aptos":
-      return /^0x[\da-fA-F]{1,64}$/.test(value);
     case "bitcoin":
       return (
         /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(value) ||

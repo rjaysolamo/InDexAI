@@ -327,12 +327,10 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     }
     let data = found(p.rpc("getTransaction",json!([target,{"encoding":"jsonParsed","commitment":"finalized","maxSupportedTransactionVersion":0}])).await?)?;
     let slot = scalar(&data["slot"])?;
-    let status = if data["meta"].is_null() {
-        "Execution status unavailable"
-    } else if data["meta"]["err"].is_null() {
-        "Success"
-    } else {
-        "Failed"
+    let status = match data.get("meta").and_then(|meta| meta.get("err")) {
+        Some(Value::Null) => "Success",
+        Some(_) => "Failed",
+        None => "Execution status unavailable",
     };
     let fee = if data["meta"]["fee"].is_null() {
         None
@@ -342,6 +340,9 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     let mut result = Lookup::new(Chain::Solana, kind, target, data.clone());
     result.field("Slot", slot);
     result.field("Status", status);
+    if status == "Execution status unavailable" {
+        result.notices.push("Transaction metadata or execution error status is missing; success, failure, fees, and token movements cannot be fully verified.".into());
+    }
     if let Some(fee) = fee {
         result.field("Fee", fee);
     }

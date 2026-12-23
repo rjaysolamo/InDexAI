@@ -694,4 +694,3 @@ fn solana_account_lifecycle_skips_failed_transactions() {
     assert!(lookup.fields.is_empty());
     assert!(lookup.notices.is_empty());
 }
-

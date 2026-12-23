@@ -2,7 +2,7 @@ mod api;
 mod chains;
 mod config;
 mod db;
-mod indexer;
+pub mod indexer;
 mod labels;
 mod models;
 mod rpc;

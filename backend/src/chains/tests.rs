@@ -630,3 +630,68 @@ async fn solana_transaction_reports_fee_payer_from_first_account_key() {
         task.abort();
     }
 }
+
+#[test]
+fn solana_account_lifecycle_classifies_creation_and_token_account_closure() {
+    let transaction = json!({
+        "meta": {
+            "err": null,
+            "innerInstructions": [{
+                "index": 0,
+                "instructions": [{
+                    "program": "spl-token-2022",
+                    "parsed": {"type": "closeAccount", "info": {
+                        "account": "TokenAccount",
+                        "destination": "RefundWallet",
+                        "owner": "Wallet"
+                    }}
+                }]
+            }]
+        },
+        "transaction": {"message": {"instructions": [{
+            "program": "system",
+            "parsed": {"type": "createAccount", "info": {
+                "source": "Payer",
+                "newAccount": "NewAccount",
+                "lamports": 2039280,
+                "space": 165,
+                "owner": "TokenProgram"
+            }}
+        }]}}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_account_lifecycle(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.iter().any(|field| {
+        field.label == "Executed SOL account creation funding"
+            && field.value.contains("NewAccount")
+            && field.value.contains("0.00203928 SOL")
+    }));
+    assert!(lookup.fields.iter().any(|field| {
+        field.label == "Executed token account closure"
+            && field.value.contains("TokenAccount")
+            && field.value.contains("RefundWallet")
+            && field.value.contains("refund amount unavailable")
+    }));
+}
+
+#[test]
+fn solana_account_lifecycle_skips_failed_transactions() {
+    let transaction = json!({
+        "meta": {"err": {"InstructionError": [0, "Custom"]}},
+        "transaction": {"message": {"instructions": [{
+            "program": "system",
+            "parsed": {"type": "createAccount", "info": {
+                "source": "Payer", "newAccount": "NewAccount", "lamports": 1000
+            }}
+        }]}}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_account_lifecycle(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.is_empty());
+    assert!(lookup.notices.is_empty());
+}
+

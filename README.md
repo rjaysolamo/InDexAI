@@ -104,9 +104,9 @@ This approach is intended to make tracing suspicious or relevant fund movements 
 
 ## Supported Blockchain Data
 
-Ethereum supports the original transaction, ERC-20 transfer and fund-flow investigation views. Additional public-data connections are available for **Solana, Sui, Aptos, Bitcoin, Zcash and Monero** through the frontend chain selector and Chains page.
+Ethereum supports the original transaction, ERC-20 transfer and fund-flow investigation views. Additional public-data connections are available for **Solana, Bitcoin, Zcash and Monero** through the frontend chain selector and Chains page.
 
-Coverage differs by chain. Solana, Sui, Aptos and Bitcoin expose native balances and bounded activity. Zcash requires a configured node and provides address validation and public transaction records. Monero exposes public transaction metadata, not address balances or private transfer paths. Shielded/private data is not inferred or decrypted. Non-Ethereum connections do not yet include fund-flow graphs or multi-hop tracing.
+Coverage differs by chain. Solana and Bitcoin expose native balances and bounded activity. Zcash requires a configured node and provides address validation and public transaction records. Monero exposes public transaction metadata, not address balances or private transfer paths. Shielded/private data is not inferred or decrypted. Non-Ethereum connections do not yet include fund-flow graphs or multi-hop tracing.
 
 See [frontend setup and chain configuration](frontend/README.md) and [backend environment examples](backend/.env.example).
 

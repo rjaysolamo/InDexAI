@@ -596,3 +596,37 @@ async fn solana_missing_execution_metadata_is_not_reported_as_success() {
         task.abort();
     }
 }
+
+#[tokio::test]
+async fn solana_transaction_reports_fee_payer_from_first_account_key() {
+    for (account_key, expected) in [
+        (json!("FeePayer111"), "FeePayer111"),
+        (
+            json!({"pubkey":"FeePayer222","signer":true,"writable":true}),
+            "FeePayer222",
+        ),
+    ] {
+        let (provider, _, task) = start_mock(Mock {
+            override_response: Some((
+                StatusCode::OK,
+                json!({"result":{
+                    "slot":123,
+                    "meta":{"err":null,"fee":5000},
+                    "transaction":{"message":{"accountKeys":[account_key]}}
+                }}),
+            )),
+            ..Default::default()
+        })
+        .await;
+        let result = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+            .await
+            .unwrap();
+        assert!(
+            result
+                .fields
+                .iter()
+                .any(|field| field.label == "Fee payer" && field.value == expected)
+        );
+        task.abort();
+    }
+}

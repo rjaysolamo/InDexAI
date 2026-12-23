@@ -22,7 +22,14 @@ fn commitment_rank(value: &str) -> Option<u8> {
     }
 }
 
-fn validate(cluster: &str, signature: &str, slot: i64, blockhash: &str, provider: &str, commitment: &str) -> Result<()> {
+fn validate(
+    cluster: &str,
+    signature: &str,
+    slot: i64,
+    blockhash: &str,
+    provider: &str,
+    commitment: &str,
+) -> Result<()> {
     if !["mainnet-beta", "devnet", "testnet"].contains(&cluster)
         || signature.is_empty()
         || blockhash.is_empty()
@@ -128,7 +135,13 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
 }
 
 /// Explicitly invalidate the current canonical observation after fork evidence.
-pub async fn orphan(pool: &PgPool, cluster: &str, signature: &str, blockhash: &str, provider: &str) -> Result<bool> {
+pub async fn orphan(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+    blockhash: &str,
+    provider: &str,
+) -> Result<bool> {
     if !["mainnet-beta", "devnet", "testnet"].contains(&cluster)
         || signature.is_empty()
         || blockhash.is_empty()
@@ -204,7 +217,8 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
 
     if let Some((blockhash, commitment, _)) = current {
         if blockhash == observation.blockhash {
-            if commitment_rank(&observation.commitment) <= commitment_rank(&commitment).unwrap_or(0) {
+            if commitment_rank(&observation.commitment) <= commitment_rank(&commitment).unwrap_or(0)
+            {
                 tx.commit().await?;
                 return Ok(false);
             }

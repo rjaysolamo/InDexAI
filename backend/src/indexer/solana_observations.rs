@@ -75,6 +75,7 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
         }
         if commitment_rank(&observation.commitment).unwrap_or(0)
             <= commitment_rank(&commitment).unwrap_or(0)
+        {
             tx.commit().await?;
             return Ok(false);
         }

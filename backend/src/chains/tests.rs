@@ -327,10 +327,16 @@ fn solana_native_transfers_include_outer_and_inner_successful_instructions() {
         .map(|field| field.value.as_str())
         .collect();
     assert_eq!(transfers.len(), 2);
-    assert!(transfers.iter().any(|value| value.contains("Source")
-        && value.contains("1.23456789 SOL")));
-    assert!(transfers.iter().any(|value| value.contains("InnerSource")
-        && value.contains("0.25 SOL")));
+    assert!(
+        transfers
+            .iter()
+            .any(|value| value.contains("Source") && value.contains("1.23456789 SOL"))
+    );
+    assert!(
+        transfers
+            .iter()
+            .any(|value| value.contains("InnerSource") && value.contains("0.25 SOL"))
+    );
 }
 
 #[test]

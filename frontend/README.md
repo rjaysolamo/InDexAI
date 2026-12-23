@@ -45,17 +45,15 @@ cargo fmt --check
 cargo test --locked
 ```
 
-## Solana, Sui, Aptos, Bitcoin, Zcash and Monero
+## Solana, Bitcoin, Zcash and Monero
 
-Open **Chains** to check each provider connection. Search now has a chain selector; for the new chains, explicitly choose **Address** or **Transaction**. This matters for Aptos, where address and transaction hashes can have the same shape. Detail pages, recent activity and case evidence retain the chain and lookup type. Existing Ethereum bookmarks and browser notebooks remain compatible. Base58 identifiers retain their case.
+Open **Chains** to check each provider connection. Search now has a chain selector; for the new chains, explicitly choose **Address** or **Transaction**. Detail pages, recent activity and case evidence retain the chain and lookup type. Existing Ethereum bookmarks and browser notebooks remain compatible. Base58 identifiers retain their case.
 
 Configure these variables in **backend/.env**, never in the browser:
 
 | Chain | Variable / protocol | Default | Available lookup data |
 | --- | --- | --- | --- |
 | Solana | `SOLANA_RPC_URL` / JSON-RPC | `https://api.mainnet-beta.solana.com` | Finalized native SOL balance, 20 recent signatures, parsed transactions up to version 0 |
-| Sui | `SUI_GRAPHQL_URL` / GraphQL | `https://graphql.mainnet.sui.io/graphql` | Native SUI balance, 20 recent sent transactions, transaction/effects data |
-| Aptos | `APTOS_API_URL` / REST, including `/view` | `https://api.mainnet.aptoslabs.com/v1` | Account information, native APT balance, up to 20 sent transactions and transaction lookup |
 | Bitcoin | `BITCOIN_API_URL` / Esplora REST | `https://blockstream.info/api` | Confirmed balance, unconfirmed balance change, first page of address history, transaction inputs/outputs |
 | Zcash | `ZCASH_RPC_URL` / zcashd-compatible JSON-RPC | **No default: configure a node** | Transparent/Sprout/Sapling/unified address validation and public transaction data |
 | Monero | `MONERO_RPC_URL` / daemon HTTP RPC | `https://xmr-node.cakewallet.com:18081` | Public transaction metadata and daemon height; no public address balance/history |
@@ -64,7 +62,7 @@ Defaults use mainnet. The identifier checks accept mainnet formats, not testnet 
 
 For an authenticated Zcash node, also set `ZCASH_RPC_USER` and `ZCASH_RPC_PASSWORD`. Enable `txindex=1` and complete indexing to retrieve historical transactions. Unified addresses use `z_listunifiedreceivers`; transparent addresses use `validateaddress`; Sprout/Sapling use `z_validateaddress`. Only validation results are returned, not wallet ownership metadata from the node. No Zcash node or real credentials are bundled.
 
-Sui uses the current GraphQL API: the public fullnode JSON-RPC service is retired. Bitcoin expects an **Esplora API**, not a Bitcoin Core RPC URL. Monero expects the daemon root URL (without `/json_rpc`); the application uses `/get_info` and `/get_transactions`, never wallet RPC.
+Bitcoin expects an **Esplora API**, not a Bitcoin Core RPC URL. Monero expects the daemon root URL (without `/json_rpc`); the application uses `/get_info` and `/get_transactions`, never wallet RPC.
 
 ### Privacy and coverage
 

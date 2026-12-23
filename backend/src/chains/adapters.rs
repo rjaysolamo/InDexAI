@@ -14,11 +14,6 @@ pub async fn status(chain: Chain, provider: &Provider) -> Result<String> {
                 .rpc("getSlot", json!([{"commitment":"finalized"}]))
                 .await?
         }
-        Chain::Sui => provider
-            .graphql("{ checkpoint { sequenceNumber } }", json!({}))
-            .await?["checkpoint"]["sequenceNumber"]
-            .clone(),
-        Chain::Aptos => provider.rest("", None).await?["ledger_version"].clone(),
         Chain::Bitcoin => provider.rest("/blocks/tip/height", None).await?,
         Chain::Zcash => provider.rpc("getblockchaininfo", json!([])).await?["blocks"].clone(),
         Chain::Monero => {
@@ -35,8 +30,6 @@ pub async fn status(chain: Chain, provider: &Provider) -> Result<String> {
 pub async fn lookup(chain: Chain, kind: &str, target: &str, provider: &Provider) -> Result<Lookup> {
     match chain {
         Chain::Solana => solana(kind, target, provider).await,
-        Chain::Sui => sui(kind, target, provider).await,
-        Chain::Aptos => aptos(kind, target, provider).await,
         Chain::Bitcoin => bitcoin(kind, target, provider).await,
         Chain::Zcash => zcash(kind, target, provider).await,
         Chain::Monero => monero(kind, target, provider).await,
@@ -357,103 +350,6 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     Ok(result)
 }
 
-const SUI_ADDRESS: &str = "query($address:SuiAddress!){address(address:$address){address balance(coinType:\"0x2::sui::SUI\"){totalBalance}}}";
-const SUI_HISTORY: &str = "query($address:SuiAddress!){address(address:$address){transactions(last:20,relation:SENT){nodes{digest effects{status checkpoint{sequenceNumber}}}}}}";
-const SUI_TX: &str = "query($digest:String!){transaction(digest:$digest){digest sender{address} effects{status timestamp checkpoint{sequenceNumber} balanceChangesJson} transactionJson}}";
-async fn sui(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
-    if kind == "address" {
-        let data = p.graphql(SUI_ADDRESS, json!({"address":target})).await?;
-        let address = found(data["address"].clone())?;
-        let native_balance = address.get("balance").ok_or_else(bad_provider)?;
-        let balance = if native_balance.is_null() {
-            "0 SUI".into()
-        } else {
-            amount(&address["balance"]["totalBalance"], 9, "SUI")?
-        };
-        let mut result = Lookup::new(Chain::Sui, kind, target, address);
-        result.field("Native balance", balance);
-        match p
-            .graphql(SUI_HISTORY, json!({"address":target}))
-            .await
-            .and_then(|v| Ok(rows(&v["address"]["transactions"]["nodes"])?.clone()))
-        {
-            Ok(items) => {
-                for tx in items.into_iter().rev() {
-                    result.transactions.push(RelatedTransaction {
-                        hash: scalar(&tx["digest"])?,
-                        status: position(&tx["effects"]["status"]),
-                        position: position(&tx["effects"]["checkpoint"]["sequenceNumber"]),
-                    });
-                }
-            }
-            Err(_) => history_error(&mut result),
-        }
-        return Ok(result);
-    }
-    let data = found(p.graphql(SUI_TX, json!({"digest":target})).await?["transaction"].clone())?;
-    scalar(&data["digest"])?;
-    let mut result = Lookup::new(Chain::Sui, kind, target, data.clone());
-    result.field("Sender", position(&data["sender"]["address"]));
-    result.field("Status", position(&data["effects"]["status"]));
-    result.field(
-        "Checkpoint",
-        position(&data["effects"]["checkpoint"]["sequenceNumber"]),
-    );
-    Ok(result)
-}
-
-async fn aptos(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
-    if kind == "address" {
-        let account = found(p.rest(&format!("/accounts/{target}"), None).await?)?;
-        let mut result = Lookup::new(Chain::Aptos, kind, target, account.clone());
-        result.field("Sequence number", scalar(&account["sequence_number"])?);
-        match p.rest("/view",Some(json!({"function":"0x1::coin::balance","type_arguments":["0x1::aptos_coin::AptosCoin"],"arguments":[target]}))).await.and_then(|v| amount(&v[0],8,"APT")) {
-            Ok(balance) => result.field("Native balance",balance),
-            Err(_) => result.notices.push("Native balance could not be loaded; it has not been assumed to be zero.".into()),
-        }
-        match p
-            .rest(&format!("/accounts/{target}/transactions?limit=20"), None)
-            .await
-            .and_then(|v| Ok(rows(&v)?.clone()))
-        {
-            Ok(items) => {
-                for tx in items.into_iter().rev() {
-                    result.transactions.push(RelatedTransaction {
-                        hash: scalar(&tx["hash"])?,
-                        status: aptos_status(&tx).into(),
-                        position: position(&tx["version"]),
-                    });
-                }
-            }
-            Err(_) => history_error(&mut result),
-        }
-        return Ok(result);
-    }
-    let data = found(
-        p.rest(&format!("/transactions/by_hash/{target}"), None)
-            .await?,
-    )?;
-    scalar(&data["hash"])?;
-    let mut result = Lookup::new(Chain::Aptos, kind, target, data.clone());
-    result.field("Status", aptos_status(&data));
-    result.field("Version", position(&data["version"]));
-    result.field("Sender", position(&data["sender"]));
-    if !data["gas_used"].is_null() {
-        result.field("Gas used (units)", scalar(&data["gas_used"])?);
-    }
-    Ok(result)
-}
-fn aptos_status(tx: &Value) -> &'static str {
-    if tx["type"] == "pending_transaction" {
-        "Pending"
-    } else {
-        match tx["success"].as_bool() {
-            Some(true) => "Success",
-            Some(false) => "Failed",
-            None => "Unknown",
-        }
-    }
-}
 async fn bitcoin(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     if kind == "address" {
         let data = found(p.rest(&format!("/address/{target}"), None).await?)?;

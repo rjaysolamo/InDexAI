@@ -89,9 +89,7 @@ export default async function ChainLookupPage({
                 <section className="panel mb-6">
                   <div className="panel-heading">
                     <h2>
-                      {chain === "sui" || chain === "aptos"
-                        ? "Sent transactions"
-                        : "Recent transactions"}
+                      Recent transactions
                     </h2>
                   </div>
                   <div className="panel-body overflow-x-auto">
@@ -102,13 +100,7 @@ export default async function ChainLookupPage({
                             <th className="p-3">Transaction</th>
                             <th className="p-3">Status</th>
                             <th className="p-3">
-                              {chain === "solana"
-                                ? "Slot"
-                                : chain === "sui"
-                                  ? "Checkpoint"
-                                  : chain === "aptos"
-                                    ? "Version"
-                                    : "Block"}
+                              {chain === "solana" ? "Slot" : "Block"}
                             </th>
                           </tr>
                         </thead>

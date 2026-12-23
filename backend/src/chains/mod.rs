@@ -19,26 +19,15 @@ type Result<T> = std::result::Result<T, ApiError>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chain {
     Solana,
-    Sui,
-    Aptos,
     Bitcoin,
     Zcash,
     Monero,
 }
 impl Chain {
-    const ALL: [Self; 6] = [
-        Self::Solana,
-        Self::Sui,
-        Self::Aptos,
-        Self::Bitcoin,
-        Self::Zcash,
-        Self::Monero,
-    ];
+    const ALL: [Self; 4] = [Self::Solana, Self::Bitcoin, Self::Zcash, Self::Monero];
     fn slug(self) -> &'static str {
         match self {
             Self::Solana => "solana",
-            Self::Sui => "sui",
-            Self::Aptos => "aptos",
             Self::Bitcoin => "bitcoin",
             Self::Zcash => "zcash",
             Self::Monero => "monero",
@@ -47,8 +36,6 @@ impl Chain {
     fn name(self) -> &'static str {
         match self {
             Self::Solana => "Solana",
-            Self::Sui => "Sui",
-            Self::Aptos => "Aptos",
             Self::Bitcoin => "Bitcoin",
             Self::Zcash => "Zcash",
             Self::Monero => "Monero",
@@ -57,8 +44,6 @@ impl Chain {
     fn env(self) -> &'static str {
         match self {
             Self::Solana => "SOLANA_RPC_URL",
-            Self::Sui => "SUI_GRAPHQL_URL",
-            Self::Aptos => "APTOS_API_URL",
             Self::Bitcoin => "BITCOIN_API_URL",
             Self::Zcash => "ZCASH_RPC_URL",
             Self::Monero => "MONERO_RPC_URL",
@@ -67,8 +52,6 @@ impl Chain {
     fn default_url(self) -> Option<&'static str> {
         match self {
             Self::Solana => Some("https://api.mainnet-beta.solana.com"),
-            Self::Sui => Some("https://graphql.mainnet.sui.io/graphql"),
-            Self::Aptos => Some("https://api.mainnet.aptoslabs.com/v1"),
             Self::Bitcoin => Some("https://blockstream.info/api"),
             Self::Zcash => None,
             Self::Monero => Some("https://xmr-node.cakewallet.com:18081"),
@@ -84,12 +67,6 @@ impl Chain {
         match self {
             Self::Solana => {
                 "Native SOL balance and up to 20 recent signatures. Token balances and complete history are not included."
-            }
-            Self::Sui => {
-                "Native SUI balance and up to 20 recent sent transactions via GraphQL. Received activity and token balances are not included."
-            }
-            Self::Aptos => {
-                "Native APT balance and up to 20 sent transactions returned by the fullnode. Received transfers and complete history require an indexer."
             }
             Self::Bitcoin => {
                 "Confirmed balance, unconfirmed balance change and the provider's first page of address transactions via an Esplora API."
@@ -307,8 +284,6 @@ fn valid_target(chain: Chain, kind: &str, target: &str) -> bool {
     if kind == "transaction" {
         return match chain {
             Chain::Solana => base58_size(target, 64),
-            Chain::Sui => base58_size(target, 32),
-            Chain::Aptos => target.strip_prefix("0x").is_some_and(|v| hex(v, 64, 64)),
             _ => hex(target, 64, 64),
         };
     }
@@ -317,7 +292,6 @@ fn valid_target(chain: Chain, kind: &str, target: &str) -> bool {
     }
     match chain {
         Chain::Solana => base58_size(target, 32),
-        Chain::Sui | Chain::Aptos => target.strip_prefix("0x").is_some_and(|v| hex(v, 1, 64)),
         Chain::Bitcoin => {
             ((target.starts_with('1') || target.starts_with('3'))
                 && (26..=35).contains(&target.len())

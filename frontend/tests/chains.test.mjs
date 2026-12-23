@@ -41,14 +41,6 @@ test("chain and kind prevent collisions while base58 identifiers preserve case",
     targetKey(`solana:address:${a}`),
     targetKey(`solana:address:${b}`),
   );
-  assert.equal(
-    targetKey("aptos:address:0x1"),
-    targetKey(`aptos:address:0x${"0".repeat(63)}1`),
-  );
-  assert.notEqual(
-    targetKey(`aptos:address:0x${hash}`),
-    targetKey(`aptos:transaction:0x${hash}`),
-  );
 });
 test("saved targets restore the correct chain route and reject malformed records", () => {
   for (const fixture of fixtures.filter((f) => f.valid)) {

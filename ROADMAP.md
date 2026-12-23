@@ -16,7 +16,7 @@ InDexAI is evolving from a blockchain lookup and indexing application into an ev
 
 ## Current baseline
 
-The repository contains a Rust/Axum backend, PostgreSQL integration, a Next.js/TypeScript frontend, Ethereum transaction and ERC-20 investigation features, and bounded public-data lookups for Solana, Sui, Aptos, Bitcoin, Zcash, and Monero.
+The repository contains a Rust/Axum backend, PostgreSQL integration, a Next.js/TypeScript frontend, Ethereum transaction and ERC-20 investigation features, and bounded public-data lookups for Solana, Bitcoin, Zcash, and Monero.
 
 Important gaps in the inspected baseline:
 
@@ -52,7 +52,6 @@ Important gaps in the inspected baseline:
 - [ ] Define a stable chain adapter contract and chain-qualified identifiers.
 - [ ] Bring Ethereum and EVM observations into the shared evidence model.
 - [ ] Add Bitcoin UTXO-aware movement and trace semantics.
-- [ ] Extend Sui and Aptos event/object/resource coverage.
 - [ ] Preserve chain-specific semantics instead of flattening unlike models into false equivalence.
 - [ ] Correlate cross-chain events only with explicit evidence such as bridge contracts or message identifiers.
 - [ ] Add provider health, retries, backoff, pagination, and coverage reporting.

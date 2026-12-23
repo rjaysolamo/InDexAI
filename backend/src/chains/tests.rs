@@ -63,25 +63,7 @@ async fn respond(State(state): State<Mock>, request: Request) -> axum::response:
     if body.get("method").is_some() {
         return Json(json!({"result":result})).into_response();
     }
-    if let Some(query) = body["query"].as_str() {
-        let data = if query.contains("transactions(last:") {
-            json!({"address":{"transactions":{"nodes":[{"digest":"1".repeat(32),"effects":{"status":"SUCCESS","checkpoint":{"sequenceNumber":123}}}]}}})
-        } else if query.contains("balance(") {
-            json!({"address":{"address":"0x2","balance":{"totalBalance":"1000000001"}}})
-        } else if query.contains("transaction(digest:") {
-            json!({"transaction":{"digest":"1".repeat(32),"sender":{"address":"0x2"},"effects":{"status":"SUCCESS","checkpoint":{"sequenceNumber":123}}}})
-        } else {
-            json!({"checkpoint":{"sequenceNumber":123}})
-        };
-        return Json(json!({"data":data})).into_response();
-    }
     let result = match path.as_str() {
-        "/" => json!({"ledger_version":"123"}),
-        "/accounts/0x1" => json!({"sequence_number":"12"}),
-        "/accounts/0x1/transactions" => {
-            json!([{"hash":format!("0x{hash}"),"success":true,"version":"123"}])
-        }
-        "/view" => json!(["11120868786"]),
         "/blocks/tip/height" => json!(123),
         "/get_info" => json!({"height":123,"status":"OK"}),
         "/get_transactions" => {
@@ -148,8 +130,6 @@ async fn all_connections_and_transactions_use_expected_protocols() {
         assert_eq!(adapters::status(chain, &p).await.unwrap(), "123");
         let hash = match chain {
             Chain::Solana => "1".repeat(64),
-            Chain::Sui => "1".repeat(32),
-            Chain::Aptos => format!("0x{}", "a".repeat(64)),
             _ => "a".repeat(64),
         };
         let result = adapters::lookup(chain, "transaction", &hash, &p)
@@ -162,12 +142,6 @@ async fn all_connections_and_transactions_use_expected_protocols() {
     let calls = state.calls.lock().unwrap();
     assert!(calls.iter().any(|(_, v)| v["method"] == "getTransaction"
         && v["params"][1]["maxSupportedTransactionVersion"] == 0));
-    assert!(calls.iter().any(|(_, v)| {
-        v["query"]
-            .as_str()
-            .is_some_and(|q| q.contains("transaction(digest:"))
-            && !v["variables"]["digest"].is_null()
-    }));
     assert!(calls.iter().any(|(path, v)| path == "/get_transactions"
         && v["decode_as_json"] == true
         && v["prune"] == true));
@@ -182,8 +156,6 @@ async fn public_address_balances_are_exact_and_private_data_is_not_invented() {
             "11111111111111111111111111111111",
             "1.23456789 SOL",
         ),
-        (Chain::Sui, "0x2", "1.000000001 SUI"),
-        (Chain::Aptos, "0x1", "111.20868786 APT"),
         (
             Chain::Bitcoin,
             "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
@@ -237,16 +209,6 @@ async fn failures_do_not_leak_secrets_and_unconfigured_provider_is_explicit() {
 async fn missing_and_malformed_data_are_distinguished_from_empty_balances() {
     for (chain, body, expected) in [
         (Chain::Solana, json!({"result":null}), StatusCode::NOT_FOUND),
-        (
-            Chain::Sui,
-            json!({"data":{"transaction":null}}),
-            StatusCode::NOT_FOUND,
-        ),
-        (
-            Chain::Sui,
-            json!({"errors":[{"message":"private detail"}],"data":{}}),
-            StatusCode::BAD_GATEWAY,
-        ),
         (
             Chain::Zcash,
             json!({"error":{"code":-5,"message":"private detail"}}),

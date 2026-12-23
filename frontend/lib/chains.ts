@@ -1,8 +1,6 @@
 export const CHAINS = [
   "ethereum",
   "solana",
-  "sui",
-  "aptos",
   "bitcoin",
   "zcash",
   "monero",
@@ -13,8 +11,6 @@ export type Target = { chain: Chain; kind: LookupKind; value: string };
 export const CHAIN_NAMES: Record<Chain, string> = {
   ethereum: "Ethereum",
   solana: "Solana",
-  sui: "Sui",
-  aptos: "Aptos",
   bitcoin: "Bitcoin",
   zcash: "Zcash",
   monero: "Monero",
@@ -47,8 +43,7 @@ export function validIdentifier(
   if (!value || value.length > 1024) return false;
   if (kind === "transaction") {
     if (chain === "solana") return base58Size(value, 64);
-    if (chain === "sui") return base58Size(value, 32);
-    return chain === "ethereum" || chain === "aptos"
+    return chain === "ethereum"
       ? /^0x[\da-fA-F]{64}$/.test(value)
       : /^[\da-fA-F]{64}$/.test(value);
   }
@@ -57,9 +52,6 @@ export function validIdentifier(
       return /^0x[\da-fA-F]{40}$/.test(value);
     case "solana":
       return base58Size(value, 32);
-    case "sui":
-    case "aptos":
-      return /^0x[\da-fA-F]{1,64}$/.test(value);
     case "bitcoin":
       return (
         /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(value) ||
@@ -114,16 +106,13 @@ export function targetKey(target: string) {
   if (!parsed) return target;
   let value = parsed.value;
   if (
-    ["ethereum", "sui", "aptos"].includes(parsed.chain) &&
+    parsed.chain === "ethereum" &&
     value.startsWith("0x")
   ) {
     value = value.toLowerCase();
-    if (parsed.chain !== "ethereum" && parsed.kind === "address")
-      value = `0x${value.slice(2).padStart(64, "0")}`;
   } else if (
     parsed.kind === "transaction" &&
-    parsed.chain !== "solana" &&
-    parsed.chain !== "sui"
+    parsed.chain !== "solana"
   )
     value = value.toLowerCase();
   return `${parsed.chain}:${parsed.kind}:${value}`;

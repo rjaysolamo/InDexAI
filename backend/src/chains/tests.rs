@@ -320,7 +320,9 @@ fn solana_native_transfers_include_outer_and_inner_successful_instructions() {
     });
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
     adapters::append_solana_native_transfers(&mut lookup, &transaction).unwrap();
-    let transfers: Vec<_> = lookup.fields.iter()
+    let transfers: Vec<_> = lookup
+        .fields
+        .iter()
         .filter(|field| field.label == "Executed native SOL transfer")
         .map(|field| field.value.as_str())
         .collect();
@@ -344,7 +346,12 @@ fn solana_failed_transactions_do_not_report_attempted_native_transfers() {
     });
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
     adapters::append_solana_native_transfers(&mut lookup, &transaction).unwrap();
-    assert!(lookup.fields.iter().all(|field| field.label != "Executed native SOL transfer"));
+    assert!(
+        lookup
+            .fields
+            .iter()
+            .all(|field| field.label != "Executed native SOL transfer")
+    );
 }
 
 #[test]

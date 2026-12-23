@@ -488,7 +488,6 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
     assert!(adapters::append_solana_token_transfers(&mut lookup, &transaction).is_err());
 }
 
-
 #[tokio::test]
 async fn solana_missing_execution_metadata_is_not_reported_as_success() {
     for (meta, expected, warns) in [
@@ -496,7 +495,11 @@ async fn solana_missing_execution_metadata_is_not_reported_as_success() {
         (json!({}), "Execution status unavailable", true),
         (json!({"fee": 5000}), "Execution status unavailable", true),
         (json!({"err": null, "fee": 5000}), "Success", false),
-        (json!({"err": {"InstructionError": [0, "Custom"]}}), "Failed", false),
+        (
+            json!({"err": {"InstructionError": [0, "Custom"]}}),
+            "Failed",
+            false,
+        ),
     ] {
         let (provider, _, task) = start_mock(Mock {
             override_response: Some((
@@ -506,19 +509,20 @@ async fn solana_missing_execution_metadata_is_not_reported_as_success() {
             ..Default::default()
         })
         .await;
-        let result = adapters::lookup(
-            Chain::Solana,
-            "transaction",
-            &"1".repeat(64),
-            &provider,
-        )
-        .await
-        .unwrap();
-        assert!(result.fields.iter().any(|field| {
-            field.label == "Status" && field.value == expected
-        }));
+        let result = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+            .await
+            .unwrap();
+        assert!(
+            result
+                .fields
+                .iter()
+                .any(|field| { field.label == "Status" && field.value == expected })
+        );
         assert_eq!(
-            result.notices.iter().any(|notice| notice.contains("execution error status is missing")),
+            result
+                .notices
+                .iter()
+                .any(|notice| notice.contains("execution error status is missing")),
             warns
         );
         task.abort();

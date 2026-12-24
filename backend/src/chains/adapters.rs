@@ -28,7 +28,6 @@ pub async fn status(chain: Chain, provider: &Provider) -> Result<String> {
     scalar(&value)
 }
 
-
 pub(super) async fn lookup_with_cluster(
     chain: Chain,
     kind: &str,

@@ -264,7 +264,7 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
         response_sequence: Arc::new(Mutex::new(vec![
             (
                 StatusCode::BAD_GATEWAY,
-                json!({"error": {"message": "temporary"}}),
+                json!({"error": {"code": -32000, "message": "temporary"}}),
             ),
             (StatusCode::OK, success),
         ])),
@@ -347,6 +347,38 @@ async fn solana_partial_metadata_is_reported_without_inventing_zero_transfers() 
             && notice.contains("not interpreted as zero")
     }));
     task.abort();
+}
+
+#[tokio::test]
+async fn solana_malformed_provider_payloads_are_classified_without_retrying() {
+    for body in [
+        json!({"unexpected": "missing result and error"}),
+        json!({"result": {"slot": "not-a-slot"}}),
+        json!({"result": {
+            "slot": 123,
+            "meta": {"err": null, "preTokenBalances": "not-an-array"}
+        }}),
+    ] {
+        let (provider, state, task) = start_mock(Mock {
+            override_response: Some((StatusCode::OK, body)),
+            ..Default::default()
+        })
+        .await;
+
+        let error = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(error.0, StatusCode::BAD_GATEWAY);
+        assert_eq!(error.1, MALFORMED_PROVIDER_MESSAGE);
+        assert_eq!(
+            state.calls.lock().unwrap().len(),
+            1,
+            "malformed payloads must not be retried as transient provider failures"
+        );
+        task.abort();
+    }
 }
 
 #[tokio::test]

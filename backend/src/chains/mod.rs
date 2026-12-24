@@ -136,7 +136,14 @@ impl Connections {
             };
 
             for gap in gaps {
-                match adapters::lookup(Chain::Solana, "transaction", &gap.signature, &provider).await {
+                match adapters::lookup(
+                    Chain::Solana,
+                    "transaction",
+                    &gap.signature,
+                    &provider,
+                )
+                .await
+                {
                     Ok(result) => {
                         if let Err(error) =
                             crate::indexer::solana_metadata_gaps::resolve_with_metadata(
@@ -166,8 +173,9 @@ impl Connections {
                             .await
                         {
                             eprintln!(
-                                "Unable to update Solana metadata gap {}: {persist_error}",
-                                gap.signature
+                                "Unable to update Solana metadata gap {} after attempt {}: {persist_error}",
+                                gap.signature,
+                                gap.attempts
                             );
                         }
                     }

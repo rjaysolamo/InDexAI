@@ -366,7 +366,27 @@ mod tests {
         let resolved = get(&pool, "devnet", &signature).await.unwrap().unwrap();
         assert!(resolved.resolved_at.is_some());
         assert!(resolved.next_retry_at.is_none());
-        assert_eq!(resolved.recovered_metadata.as_deref(), Some(r#"{"slot":42}"#));
+        assert_eq!(
+            resolved.recovered_metadata,
+            Some(serde_json::json!({ "slot": 42 }))
+        );
+
+        record_retry_failure(
+            &pool,
+            "devnet",
+            &signature,
+            "rpc.example.test",
+            StatusCode::BAD_GATEWAY,
+            false,
+        )
+        .await
+        .unwrap();
+        let still_resolved = get(&pool, "devnet", &signature).await.unwrap().unwrap();
+        assert!(still_resolved.resolved_at.is_some());
+        assert_eq!(
+            still_resolved.recovered_metadata,
+            Some(serde_json::json!({ "slot": 42 }))
+        );
 
         sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
             .bind(&signature)

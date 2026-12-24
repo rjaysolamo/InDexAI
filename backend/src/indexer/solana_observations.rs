@@ -356,7 +356,6 @@ mod tests {
         assert!(validate("devnet", "sig", -1, "hash", "rpc", "processed").is_err());
         assert!(validate("devnet", "sig", 1, "", "rpc", "processed").is_err());
     }
-}
 
     #[tokio::test]
     async fn database_lifecycle_is_auditable_and_replay_safe() {
@@ -475,3 +474,5 @@ mod tests {
         .unwrap();
     }
 
+
+}

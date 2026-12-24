@@ -395,7 +395,11 @@ mod tests {
     fn failed_transactions_do_not_produce_transfer_evidence() {
         let mut value = transaction();
         value["meta"]["err"] = serde_json::json!({"InstructionError": [0, "Failed"]});
-        assert!(parse_token_transfers(&value, "mainnet-beta").expect("failed tx").is_empty());
+        assert!(
+            parse_token_transfers(&value, "mainnet-beta")
+                .expect("failed tx")
+                .is_empty()
+        );
     }
 
     #[test]

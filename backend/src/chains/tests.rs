@@ -1181,7 +1181,9 @@ fn solana_account_lifecycle_classifies_creation_and_token_account_closure() {
         field.label == "Executed token account closure"
             && field.value.contains("TokenAccount")
             && field.value.contains("RefundWallet")
-            && field.value.contains("refund amount unavailable")
+            && field
+                .value
+                .contains("reclaimed amount unavailable from balance metadata")
     }));
 }
 
@@ -1248,4 +1250,129 @@ fn solana_finality_observation_is_exposed_in_lookup_json() {
     assert_eq!(response["solana_observation"]["commitment"], "finalized");
     assert_eq!(response["solana_observation"]["status"], "canonical");
     assert_eq!(response["solana_observation"]["revision"], 2);
+}
+
+#[test]
+fn solana_account_closure_reports_exact_reclaimed_lamports_from_balance_evidence() {
+    let transaction = json!({
+        "meta": {
+            "err": null,
+            "preBalances": [1000000, 2039280, 0],
+            "postBalances": [995000, 0, 2039280]
+        },
+        "transaction": {
+            "message": {
+                "accountKeys": ["FeePayer", "TokenAccount", "RefundWallet"],
+                "instructions": [{
+                    "program": "spl-token",
+                    "parsed": {"type": "closeAccount", "info": {
+                        "account": "TokenAccount",
+                        "destination": "RefundWallet",
+                        "owner": "Wallet"
+                    }}
+                }]
+            }
+        }
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_account_lifecycle(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.iter().any(|field| {
+        field.label == "Executed token account closure"
+            && field.value.contains("refund destination RefundWallet")
+            && field.value.contains("0.00203928 SOL")
+            && field.value.contains("2039280 lamports")
+    }));
+}
+
+#[test]
+fn solana_account_closure_does_not_infer_refund_without_balance_evidence() {
+    let transaction = json!({
+        "meta": {"err": null},
+        "transaction": {
+            "message": {
+                "accountKeys": ["FeePayer", "TokenAccount", "RefundWallet"],
+                "instructions": [{
+                    "program": "spl-token",
+                    "parsed": {"type": "closeAccount", "info": {
+                        "account": "TokenAccount",
+                        "destination": "RefundWallet"
+                    }}
+                }]
+            }
+        }
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_account_lifecycle(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.iter().any(|field| {
+        field.label == "Executed token account closure"
+            && field.value.contains("reclaimed amount unavailable")
+    }));
+}
+
+#[tokio::test]
+async fn solana_transaction_reports_fee_separately_from_transfer_evidence() {
+    let (provider, _, task) = start_mock(Mock {
+        override_response: Some((
+            StatusCode::OK,
+            json!({"result": {
+                "slot": 123,
+                "meta": {
+                    "err": null,
+                    "fee": 5000,
+                    "preBalances": [100000],
+                    "postBalances": [95000],
+                    "innerInstructions": [],
+                    "preTokenBalances": [],
+                    "postTokenBalances": []
+                },
+                "transaction": {
+                    "signatures": ["1111111111111111111111111111111111111111111111111111111111111111"],
+                    "message": {
+                        "accountKeys": ["FeePayer"],
+                        "instructions": []
+                    }
+                }
+            }}),
+        )),
+        ..Default::default()
+    })
+    .await;
+
+    let result = adapters::lookup_with_cluster(
+        Chain::Solana,
+        "transaction",
+        &"1".repeat(64),
+        &provider,
+        "mainnet-beta",
+    )
+    .await
+    .unwrap();
+
+    assert!(result.fields.iter().any(|field| {
+        field.label == "Transaction fee" && field.value == "0.000005 SOL (5000 lamports)"
+    }));
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| field.label == "Fee payer" && field.value == "FeePayer")
+    );
+    assert!(
+        result
+            .fields
+            .iter()
+            .all(|field| field.label != "Executed native SOL transfer")
+    );
+    assert!(
+        result
+            .notices
+            .iter()
+            .any(|notice| notice.contains("separate from transfer instructions"))
+    );
+
+    task.abort();
 }

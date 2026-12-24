@@ -575,15 +575,24 @@ async fn solana_lookup_exposes_requested_finalized_commitment_separately_from_ex
         .await
         .unwrap();
 
-    assert!(result.fields.iter().any(|field| {
-        field.label == "Status" && field.value == "Success"
-    }));
-    assert!(result.fields.iter().any(|field| {
-        field.label == "Requested commitment" && field.value == "finalized"
-    }));
-    assert!(result.notices.iter().any(|notice| {
-        notice.contains("not an independent verification of fork canonicality")
-    }));
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| field.label == "Status" && field.value == "Success")
+    );
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| field.label == "Requested commitment" && field.value == "finalized")
+    );
+    assert!(
+        result
+            .notices
+            .iter()
+            .any(|notice| notice.contains("not an independent verification of fork canonicality"))
+    );
     assert!(state.calls.lock().unwrap().iter().any(|(_, body)| {
         body["method"] == "getTransaction"
             && body["params"][1]["commitment"] == "finalized"

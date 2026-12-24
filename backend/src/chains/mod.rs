@@ -332,10 +332,11 @@ async fn lookup(
                 && kind == "transaction"
                 && let Some(pool) = &state.pool
             {
-                let _ = crate::indexer::solana_metadata_gaps::resolve(
+                let _ = crate::indexer::solana_metadata_gaps::resolve_with_metadata(
                     pool,
                     &state.solana_cluster,
                     &target,
+                    &result.public_data,
                 )
                 .await;
             }

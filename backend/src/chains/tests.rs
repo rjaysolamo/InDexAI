@@ -772,7 +772,7 @@ async fn solana_transaction_lookup_uses_configured_cluster_for_token_transfers()
                     "innerInstructions": []
                 },
                 "transaction": {
-                    "signatures": [signature],
+                    "signatures": [signature.clone()],
                     "message": {
                         "accountKeys": ["FeePayer"],
                         "instructions": [{

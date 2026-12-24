@@ -280,6 +280,7 @@ async fn lookup(
                     &target,
                     &state.provider(Chain::Solana).source(),
                     error.0,
+                    error.1 == MALFORMED_PROVIDER_MESSAGE,
                 )
                 .await;
             }
@@ -387,6 +388,13 @@ fn bad_provider() -> ApiError {
         "The chain provider returned an invalid response or is unavailable. Please try again."
             .into(),
     )
+}
+
+pub(super) const MALFORMED_PROVIDER_MESSAGE: &str =
+    "The chain provider returned malformed data. Please try again.";
+
+fn malformed_provider() -> ApiError {
+    ApiError(StatusCode::BAD_GATEWAY, MALFORMED_PROVIDER_MESSAGE.into())
 }
 fn missing() -> ApiError {
     ApiError(

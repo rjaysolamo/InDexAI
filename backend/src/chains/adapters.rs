@@ -60,11 +60,11 @@ fn history_error(result: &mut Lookup) {
 
 const SOLANA_SIGNATURE_PAGE_SIZE: u64 = 1000;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SolanaSignaturePage {
-    transactions: Vec<RelatedTransaction>,
-    next_cursor: Option<String>,
-    has_more: bool,
+#[derive(Debug)]
+pub(super) struct SolanaSignaturePage {
+    pub(super) transactions: Vec<RelatedTransaction>,
+    pub(super) next_cursor: Option<String>,
+    pub(super) has_more: bool,
 }
 
 fn parse_solana_signature_page(value: &Value) -> Result<SolanaSignaturePage> {

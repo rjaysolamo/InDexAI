@@ -3,7 +3,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 const MAX_ATTEMPTS: i32 = 8;
-const CLAIM_LEASE_SECONDS: i32 = 120;
+const CLAIM_LEASE_SECONDS: i32 = 600;
 
 #[derive(Debug)]
 pub struct DueSolanaMetadataGap {

@@ -12,8 +12,7 @@ CREATE TABLE IF NOT EXISTS solana_metadata_gaps (
     next_retry_at TIMESTAMPTZ,
     resolved_at TIMESTAMPTZ,
     last_http_status SMALLINT NOT NULL,
-    PRIMARY KEY (cluster, signature),
-    CHECK ((resolved_at IS NOT NULL) = (next_retry_at IS NULL OR NOT retryable))
+    PRIMARY KEY (cluster, signature)
 );
 
 CREATE INDEX IF NOT EXISTS solana_metadata_gaps_due

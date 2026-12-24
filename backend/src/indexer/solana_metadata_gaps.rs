@@ -149,7 +149,7 @@ pub async fn claim_due(
            AND resolved_at IS NULL AND next_retry_at <= NOW() AND attempts < $4 \
          ORDER BY next_retry_at LIMIT $3 FOR UPDATE SKIP LOCKED) \
          UPDATE solana_metadata_gaps AS gaps \
-         SET next_retry_at = NOW() + make_interval(secs => $5) \
+         SET next_retry_at = NOW() + make_interval(secs => $5::double precision) \
          FROM due WHERE gaps.cluster = due.cluster AND gaps.signature = due.signature \
          RETURNING gaps.cluster, gaps.signature, gaps.attempts",
     )

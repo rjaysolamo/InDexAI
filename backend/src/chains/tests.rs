@@ -262,7 +262,10 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
     }});
     let (provider, state, task) = start_mock(Mock {
         response_sequence: Arc::new(Mutex::new(vec![
-            (StatusCode::BAD_GATEWAY, json!({"error": {"message": "temporary"}})),
+            (
+                StatusCode::BAD_GATEWAY,
+                json!({"error": {"message": "temporary"}}),
+            ),
             (StatusCode::OK, success),
         ])),
         ..Default::default()
@@ -280,9 +283,11 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
         .filter(|(_, body)| body["method"] == "getTransaction")
         .collect();
     assert_eq!(transaction_calls.len(), 2);
-    assert!(transaction_calls.iter().all(|(_, body)| {
-        body["params"][1]["maxSupportedTransactionVersion"] == 1
-    }));
+    assert!(
+        transaction_calls
+            .iter()
+            .all(|(_, body)| { body["params"][1]["maxSupportedTransactionVersion"] == 1 })
+    );
 
     task.abort();
 }

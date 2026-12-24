@@ -705,7 +705,8 @@ async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) ->
     append_solana_account_lifecycle(&mut result, &data).map_err(|_| malformed_provider())?;
     append_solana_native_transfers(&mut result, &data).map_err(|_| malformed_provider())?;
     append_solana_token_balance_changes(&mut result, &data).map_err(|_| malformed_provider())?;
-    append_solana_token_transfers(&mut result, &data, solana_cluster)\n        .map_err(|_| malformed_provider())?;
+    append_solana_token_transfers(&mut result, &data, solana_cluster)
+        .map_err(|_| malformed_provider())?;
     Ok(result)
 }
 

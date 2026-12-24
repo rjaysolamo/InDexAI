@@ -2,6 +2,16 @@ use axum::http::StatusCode;
 use serde::Serialize;
 use sqlx::PgPool;
 
+const MAX_ATTEMPTS: i32 = 8;
+const CLAIM_LEASE_SECONDS: i32 = 120;
+
+#[derive(Debug)]
+pub struct DueSolanaMetadataGap {
+    pub cluster: String,
+    pub signature: String,
+    pub attempts: i32,
+}
+
 #[derive(Debug, Serialize)]
 pub struct SolanaMetadataGap {
     pub cluster: String,
@@ -15,6 +25,7 @@ pub struct SolanaMetadataGap {
     pub next_retry_at: Option<String>,
     pub resolved_at: Option<String>,
     pub last_http_status: i16,
+    pub recovered_metadata: Option<String>,
 }
 
 fn classify(status: StatusCode, malformed: bool) -> (&'static str, bool) {
@@ -45,9 +56,11 @@ pub async fn record(
          CASE WHEN $5 THEN NOW() + INTERVAL '1 minute' ELSE NULL END) \
          ON CONFLICT (cluster, signature) DO UPDATE SET \
          provider = EXCLUDED.provider, status = EXCLUDED.status, \
-         retryable = EXCLUDED.retryable, attempts = solana_metadata_gaps.attempts + 1, \
-         last_seen_at = NOW(), last_http_status = EXCLUDED.last_http_status, \
-         resolved_at = NULL, next_retry_at = CASE WHEN EXCLUDED.retryable THEN \
+         retryable = EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < 8, \
+         attempts = solana_metadata_gaps.attempts + 1, last_seen_at = NOW(), \
+         last_http_status = EXCLUDED.last_http_status, resolved_at = NULL, \
+         recovered_metadata = NULL, next_retry_at = CASE \
+         WHEN EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < 8 THEN \
          NOW() + make_interval(secs => LEAST(3600, 60 * \
          power(2, LEAST(solana_metadata_gaps.attempts, 5))::int)) ELSE NULL END",
     )
@@ -74,6 +87,58 @@ pub async fn resolve(pool: &PgPool, cluster: &str, signature: &str) -> Result<()
     Ok(())
 }
 
+pub async fn resolve_with_metadata(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+    metadata: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE solana_metadata_gaps SET resolved_at = NOW(), next_retry_at = NULL, \
+         recovered_metadata = $3::jsonb, last_seen_at = NOW() \
+         WHERE cluster = $1 AND signature = $2 AND resolved_at IS NULL",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .bind(metadata)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn claim_due(
+    pool: &PgPool,
+    cluster: &str,
+    provider: &str,
+    limit: i64,
+) -> Result<Vec<DueSolanaMetadataGap>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (String, String, i32)>(
+        "WITH due AS (SELECT cluster, signature FROM solana_metadata_gaps \
+         WHERE cluster = $1 AND provider = $2 AND retryable \
+           AND resolved_at IS NULL AND next_retry_at <= NOW() AND attempts < $4 \
+         ORDER BY next_retry_at FOR UPDATE SKIP LOCKED LIMIT $3) \
+         UPDATE solana_metadata_gaps AS gaps \
+         SET next_retry_at = NOW() + make_interval(secs => $5) \
+         FROM due WHERE gaps.cluster = due.cluster AND gaps.signature = due.signature \
+         RETURNING gaps.cluster, gaps.signature, gaps.attempts",
+    )
+    .bind(cluster)
+    .bind(provider)
+    .bind(limit)
+    .bind(MAX_ATTEMPTS)
+    .bind(CLAIM_LEASE_SECONDS)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(cluster, signature, attempts)| DueSolanaMetadataGap {
+            cluster,
+            signature,
+            attempts,
+        })
+        .collect())
+}
+
 pub async fn get(
     pool: &PgPool,
     cluster: &str,
@@ -93,11 +158,13 @@ pub async fn get(
             Option<String>,
             Option<String>,
             i16,
+            Option<String>,
         ),
     >(
         "SELECT cluster, signature, provider, status, retryable, attempts,
          first_seen_at::text, last_seen_at::text, next_retry_at::text, resolved_at::text,
-         last_http_status FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
+         last_http_status, recovered_metadata::text
+         FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
     )
     .bind(cluster)
     .bind(signature)
@@ -117,6 +184,7 @@ pub async fn get(
             next_retry_at,
             resolved_at,
             last_http_status,
+            recovered_metadata,
         )| SolanaMetadataGap {
             cluster,
             signature,
@@ -129,6 +197,7 @@ pub async fn get(
             next_retry_at,
             resolved_at,
             last_http_status,
+            recovered_metadata,
         },
     ))
 }

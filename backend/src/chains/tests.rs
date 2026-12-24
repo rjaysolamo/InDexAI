@@ -692,5 +692,8 @@ fn solana_account_lifecycle_skips_failed_transactions() {
     adapters::append_solana_account_lifecycle(&mut lookup, &transaction).unwrap();
 
     assert!(lookup.fields.is_empty());
-    assert!(lookup.notices.is_empty());
+    assert_eq!(
+        lookup.notices,
+        vec![Chain::Solana.notice().to_owned()]
+    );
 }

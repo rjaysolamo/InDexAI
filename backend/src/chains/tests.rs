@@ -1181,7 +1181,9 @@ fn solana_account_lifecycle_classifies_creation_and_token_account_closure() {
         field.label == "Executed token account closure"
             && field.value.contains("TokenAccount")
             && field.value.contains("RefundWallet")
-            && field.value.contains("reclaimed amount unavailable from balance metadata")
+            && field
+                .value
+                .contains("reclaimed amount unavailable from balance metadata")
     }));
 }
 

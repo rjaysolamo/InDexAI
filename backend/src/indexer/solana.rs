@@ -510,6 +510,36 @@ mod tests {
     }
 
     #[test]
+    fn conflicting_decimals_for_the_same_mint_across_accounts_are_rejected() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0] = serde_json::json!({
+            "program": "spl-token",
+            "parsed": {"type": "transfer", "info": {
+                "source": "source-account",
+                "destination": "destination-account",
+                "amount": "10"
+            }}
+        });
+        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
+            "source-account",
+            "destination-account"
+        ]);
+        value["meta"]["innerInstructions"] = serde_json::json!([]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "same-mint",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "same-mint",
+            "uiTokenAmount": {"amount": "10", "decimals": 9}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
     fn unrelated_instructions_are_ignored() {
         let mut value = transaction();
         value["transaction"]["message"]["instructions"][0]["program"] = serde_json::json!("system");

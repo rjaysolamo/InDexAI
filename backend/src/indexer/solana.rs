@@ -28,7 +28,10 @@ pub struct SolanaTokenTransfer {
     pub inner_instruction_index: Option<usize>,
 }
 
-pub fn parse_token_transfers(transaction: &Value) -> Result<Vec<SolanaTokenTransfer>> {
+pub fn parse_token_transfers(transaction: &Value, network: &str) -> Result<Vec<SolanaTokenTransfer>> {
+    if network.trim().is_empty() {
+        anyhow::bail!("missing Solana network identity");
+    }
     let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
         return Ok(Vec::new());
     };
@@ -280,7 +283,7 @@ fn parse_instruction(
     transfers.push(SolanaTokenTransfer {
         signature: signature.to_owned(),
         slot,
-        network: "mainnet-beta".into(),
+        network: network.to_owned(),
         program: program.unwrap_or_default().to_owned(),
         instruction_type: instruction_type.unwrap_or_default().to_owned(),
         source: source.to_owned(),
@@ -355,7 +358,7 @@ mod tests {
 
     #[test]
     fn parses_outer_and_inner_token_transfers_without_float_conversion() {
-        let transfers = parse_token_transfers(&transaction()).expect("valid fixture");
+        let transfers = parse_token_transfers(&transaction(), "mainnet-beta").expect("valid fixture");
         assert_eq!(transfers.len(), 2);
         assert_eq!(transfers[0].amount, "2500000");
         assert_eq!(
@@ -380,7 +383,7 @@ mod tests {
     fn failed_transactions_do_not_produce_transfer_evidence() {
         let mut value = transaction();
         value["meta"]["err"] = serde_json::json!({"InstructionError": [0, "Failed"]});
-        assert!(parse_token_transfers(&value).expect("failed tx").is_empty());
+        assert!(parse_token_transfers(&value, "mainnet-beta").expect("failed tx").is_empty());
     }
 
     #[test]
@@ -388,11 +391,11 @@ mod tests {
         let mut value = transaction();
         value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] =
             serde_json::json!("1.25");
-        assert!(parse_token_transfers(&value).is_err());
+        assert!(parse_token_transfers(&value, "mainnet-beta").is_err());
 
         value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] =
             serde_json::json!("18446744073709551616");
-        assert!(parse_token_transfers(&value).is_err());
+        assert!(parse_token_transfers(&value, "mainnet-beta").is_err());
     }
 
     #[test]
@@ -401,7 +404,7 @@ mod tests {
         value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"] =
             serde_json::json!({"amount": "18446744073709551615", "decimals": 0});
 
-        let transfers = parse_token_transfers(&value).expect("valid u64 token amount");
+        let transfers = parse_token_transfers(&value, "mainnet-beta").expect("valid u64 token amount");
         assert_eq!(transfers[0].amount, "18446744073709551615");
         assert_eq!(transfers[0].decimals, Some(0));
     }
@@ -433,7 +436,7 @@ mod tests {
             "uiTokenAmount": {"amount": "323456989", "decimals": 9}
         }]);
 
-        let transfers = parse_token_transfers(&value).expect("token balance metadata");
+        let transfers = parse_token_transfers(&value, "mainnet-beta").expect("token balance metadata");
         assert_eq!(transfers.len(), 1);
         assert_eq!(transfers[0].mint.as_deref(), Some("mint-address"));
         assert_eq!(transfers[0].decimals, Some(9));
@@ -473,7 +476,7 @@ mod tests {
             "uiTokenAmount": {"amount": "10", "decimals": 6}
         }]);
 
-        assert!(parse_token_transfers(&value).is_err());
+        assert!(parse_token_transfers(&value, "mainnet-beta").is_err());
     }
 
     #[test]
@@ -492,7 +495,7 @@ mod tests {
             "uiTokenAmount": {"amount": "2500000", "decimals": 6}
         }]);
 
-        assert!(parse_token_transfers(&value).is_err());
+        assert!(parse_token_transfers(&value, "mainnet-beta").is_err());
     }
 
     #[test]
@@ -511,7 +514,7 @@ mod tests {
             "uiTokenAmount": {"amount": "10", "decimals": 9}
         }]);
 
-        assert!(parse_token_transfers(&value).is_err());
+        assert!(parse_token_transfers(&value, "mainnet-beta").is_err());
     }
 
     #[test]
@@ -539,7 +542,7 @@ mod tests {
             "uiTokenAmount": {"amount": "10", "decimals": 9}
         }]);
 
-        assert!(parse_token_transfers(&value).is_err());
+        assert!(parse_token_transfers(&value, "mainnet-beta").is_err());
     }
 
     #[test]
@@ -548,7 +551,7 @@ mod tests {
         value["transaction"]["message"]["instructions"][0]["program"] = serde_json::json!("system");
         value["meta"]["innerInstructions"] = serde_json::json!([]);
         assert!(
-            parse_token_transfers(&value)
+            parse_token_transfers(&value, "mainnet-beta")
                 .expect("unrelated instruction")
                 .is_empty()
         );

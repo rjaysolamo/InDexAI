@@ -185,13 +185,13 @@ async fn public_address_balances_are_exact_and_private_data_is_not_invented() {
         }
     }
     let zcash = adapters::lookup_with_cluster(Chain::Zcash, "address", "t1test", &p, "mainnet-beta")
-            .await
+        .await
         .unwrap();
     assert!(!zcash.public_data.contains("DO_NOT_EXPOSE"));
     assert!(!zcash.public_data.contains("ismine"));
     let count = state.calls.lock().unwrap().len();
     let monero = adapters::lookup_with_cluster(Chain::Monero, "address", "4test", &p, "mainnet-beta")
-            .await
+        .await
         .unwrap();
     assert_eq!(
         state.calls.lock().unwrap().len(),
@@ -273,7 +273,7 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
     .await;
 
     let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
+        .await
         .unwrap();
 
     assert!(result.fields.iter().any(|field| field.label == "Slot"));
@@ -312,7 +312,7 @@ async fn solana_delayed_transaction_response_recovers_after_null_result() {
     .await;
 
     let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
+        .await
         .unwrap();
 
     assert!(result.fields.iter().any(|field| field.label == "Slot"));
@@ -340,7 +340,7 @@ async fn solana_partial_metadata_is_reported_without_inventing_zero_transfers() 
     .await;
 
     let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
+        .await
         .unwrap();
 
     assert!(result.transactions.is_empty());
@@ -393,7 +393,7 @@ async fn solana_missing_transaction_is_retried_before_returning_not_found() {
     .await;
 
     let error = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
+        .await
         .err()
         .unwrap();
 
@@ -442,7 +442,7 @@ async fn zcash_unified_validation_and_basic_auth_use_node_contract() {
     );
     let target = format!("u1{}", "q".repeat(200));
     let result = adapters::lookup_with_cluster(Chain::Zcash, "address", &target, &p, "mainnet-beta")
-            .await
+        .await
         .unwrap();
     assert!(result.public_data.contains("isvalid"));
     assert!(!result.public_data.contains("fixture-password"));
@@ -798,8 +798,8 @@ async fn solana_transaction_lookup_uses_configured_cluster_for_token_transfers()
         &signature,
         &provider,
         "devnet",
-    , "mainnet-beta")
-            .await
+    )
+    .await
     .unwrap();
 
     assert!(result.fields.iter().any(|field| {
@@ -937,7 +937,7 @@ async fn solana_lookup_exposes_requested_finalized_commitment_separately_from_ex
     .await;
 
     let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
+        .await
         .unwrap();
 
     assert!(
@@ -979,7 +979,7 @@ async fn solana_address_lookup_exposes_requested_finalized_commitment() {
         "11111111111111111111111111111111",
         &provider,
     , "mainnet-beta")
-            .await
+        .await
     .unwrap();
 
     assert!(

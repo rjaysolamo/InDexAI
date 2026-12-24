@@ -602,6 +602,35 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     if status == "Execution status unavailable" {
         result.notices.push("Transaction metadata or execution error status is missing; success, failure, fees, and token movements cannot be fully verified.".into());
     }
+    let mut missing_metadata = Vec::new();
+    if !data
+        .pointer("/transaction/message/instructions")
+        .is_some_and(Value::is_array)
+    {
+        missing_metadata.push("message instructions");
+    }
+    if let Some(meta) = data.get("meta").filter(|value| value.is_object()) {
+        for field in [
+            "fee",
+            "preBalances",
+            "postBalances",
+            "innerInstructions",
+            "preTokenBalances",
+            "postTokenBalances",
+        ] {
+            if meta.get(field).is_none_or(Value::is_null) {
+                missing_metadata.push(field);
+            }
+        }
+    } else {
+        missing_metadata.push("transaction metadata");
+    }
+    if !missing_metadata.is_empty() {
+        result.notices.push(format!(
+            "Partial transaction metadata: {} were not supplied by the provider. Missing values are not interpreted as zero, and transfer evidence may be incomplete.",
+            missing_metadata.join(", ")
+        ));
+    }
     if let Some(fee) = fee {
         result.field("Fee", fee);
     }

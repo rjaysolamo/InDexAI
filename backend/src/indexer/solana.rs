@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -117,11 +117,12 @@ fn parse_instruction(
             Some(decimals),
         )
     } else {
-        (
-            required_digits(info, "amount")?,
-            info.get("mint").and_then(Value::as_str).map(str::to_owned),
-            None,
-        )
+        let mint = match info.get("mint") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
+            _ => anyhow::bail!("invalid SPL transfer mint"),
+        };
+        (required_digits(info, "amount")?, mint, None)
     };
 
     transfers.push(SolanaTokenTransfer {

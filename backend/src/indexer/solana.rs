@@ -61,7 +61,10 @@ pub fn parse_token_transfers(transaction: &Value) -> Result<Vec<SolanaTokenTrans
         )?;
     }
 
-    if let Some(groups) = meta.get("innerInstructions").filter(|value| !value.is_null()) {
+    if let Some(groups) = meta
+        .get("innerInstructions")
+        .filter(|value| !value.is_null())
+    {
         let groups = groups
             .as_array()
             .ok_or_else(|| anyhow::anyhow!("invalid inner instructions"))?;
@@ -355,9 +358,15 @@ mod tests {
         let transfers = parse_token_transfers(&transaction()).expect("valid fixture");
         assert_eq!(transfers.len(), 2);
         assert_eq!(transfers[0].amount, "2500000");
-        assert_eq!(transfers[0].mint_source, Some(TokenMetadataSource::Instruction));
+        assert_eq!(
+            transfers[0].mint_source,
+            Some(TokenMetadataSource::Instruction)
+        );
         assert_eq!(transfers[0].decimals, Some(6));
-        assert_eq!(transfers[0].decimals_source, Some(TokenMetadataSource::Instruction));
+        assert_eq!(
+            transfers[0].decimals_source,
+            Some(TokenMetadataSource::Instruction)
+        );
         assert_eq!(transfers[1].amount, "7");
         assert_eq!(transfers[1].mint, None);
         assert_eq!(transfers[1].mint_source, None);
@@ -450,10 +459,8 @@ mod tests {
                 "amount": "10"
             }}
         });
-        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
-            "source-account",
-            "destination-account"
-        ]);
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
         value["meta"]["innerInstructions"] = serde_json::json!([]);
         value["meta"]["preTokenBalances"] = serde_json::json!([{
             "accountIndex": 0,

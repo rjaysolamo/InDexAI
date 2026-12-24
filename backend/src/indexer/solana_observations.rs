@@ -367,10 +367,12 @@ mod tests {
             .connect(&database_url)
             .await
             .unwrap();
-        sqlx::raw_sql(include_str!("../../migrations/0001_solana_observations.sql"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0001_solana_observations.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
 
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let signature = format!(
@@ -392,8 +394,16 @@ mod tests {
         let processed = make_observation("block-a", "processed");
         assert!(record(&pool, &processed).await.unwrap());
         assert!(!record(&pool, &processed).await.unwrap());
-        assert!(record(&pool, &make_observation("block-a", "confirmed")).await.unwrap());
-        assert!(record(&pool, &make_observation("block-a", "finalized")).await.unwrap());
+        assert!(
+            record(&pool, &make_observation("block-a", "confirmed"))
+                .await
+                .unwrap()
+        );
+        assert!(
+            record(&pool, &make_observation("block-a", "finalized"))
+                .await
+                .unwrap()
+        );
 
         let replacement = make_observation("block-b", "finalized");
         assert!(replace_fork(&pool, &replacement).await.unwrap());
@@ -437,24 +447,28 @@ mod tests {
             ..processed.clone()
         };
         assert!(record(&pool, &orphaned).await.unwrap());
-        assert!(orphan(
-            &pool,
-            "devnet",
-            &orphan_signature,
-            "block-a",
-            "rpc.example.test"
-        )
-        .await
-        .unwrap());
-        assert!(!orphan(
-            &pool,
-            "devnet",
-            &orphan_signature,
-            "block-a",
-            "rpc.example.test"
-        )
-        .await
-        .unwrap());
+        assert!(
+            orphan(
+                &pool,
+                "devnet",
+                &orphan_signature,
+                "block-a",
+                "rpc.example.test"
+            )
+            .await
+            .unwrap()
+        );
+        assert!(
+            !orphan(
+                &pool,
+                "devnet",
+                &orphan_signature,
+                "block-a",
+                "rpc.example.test"
+            )
+            .await
+            .unwrap()
+        );
         assert!(record(&pool, &orphaned).await.is_err());
 
         sqlx::query(

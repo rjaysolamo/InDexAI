@@ -152,6 +152,7 @@ pub struct Lookup {
     fields: Vec<Field>,
     transactions: Vec<RelatedTransaction>,
     notices: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     solana_observation: Option<SolanaObservationSummary>,
     // Keep raw integer amounts exact across the JavaScript JSON boundary.
     public_data: String,
@@ -255,7 +256,11 @@ async fn lookup(
                         if changed { "Recorded or reconciled" } else { "Already current" },
                     );
                     match sqlx::query_as::<_, (i64, String, String, String, String, i64)>(
-                        "SELECT slot, blockhash, provider, commitment, status, revision FROM solana_observations WHERE cluster = $1 AND signature = $2 ORDER BY (status = 'canonical') DESC, observed_at DESC LIMIT 1",
+                        concat!(
+                            "SELECT slot, blockhash, provider, commitment, status, revision ",
+                            "FROM solana_observations WHERE cluster = $1 AND signature = $2 ",
+                            "ORDER BY (status = 'canonical') DESC, observed_at DESC LIMIT 1"
+                        ),
                     )
                     .bind(&state.solana_cluster)
                     .bind(&target)

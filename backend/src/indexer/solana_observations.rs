@@ -570,8 +570,11 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let unlock_result = sqlx::query("SELECT pg_advisory_unlock(712345678901)")
-            .execute(&pool)
-            .await;
-        assert!(matches!(unlock_result, Ok(result) if result.rows_affected() == 1));
+        let unlocked: bool =
+            sqlx::query_scalar("SELECT pg_advisory_unlock(712345678901)")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(unlocked);
+    }
 }

@@ -507,17 +507,24 @@ pub(super) fn append_solana_token_transfers(
 }
 
 async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
+    const COMMITMENT: &str = "finalized";
+
     if kind == "address" {
         let data = p
-            .rpc("getBalance", json!([target,{"commitment":"finalized"}]))
+            .rpc("getBalance", json!([target, {"commitment": COMMITMENT}]))
             .await?;
         let balance = amount(&data["value"], 9, "SOL")?;
         let mut result = Lookup::new(Chain::Solana, kind, target, data);
         result.field("Finalized native balance", balance);
+        result.field("Requested commitment", COMMITMENT);
+        result.notices.push(
+            "The requested commitment describes the provider query; fork canonicality is not independently verified by this lookup.".into(),
+        );
+
         match p
             .rpc(
                 "getSignaturesForAddress",
-                json!([target,{"limit":20,"commitment":"finalized"}]),
+                json!([target, {"limit": 20, "commitment": COMMITMENT}]),
             )
             .await
             .and_then(|v| Ok(rows(&v)?.clone()))
@@ -540,7 +547,18 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
         }
         return Ok(result);
     }
-    let data = found(p.rpc("getTransaction",json!([target,{"encoding":"jsonParsed","commitment":"finalized","maxSupportedTransactionVersion":0}])).await?)?;
+
+    let data = found(
+        p.rpc(
+            "getTransaction",
+            json!([target, {
+                "encoding": "jsonParsed",
+                "commitment": COMMITMENT,
+                "maxSupportedTransactionVersion": 0
+            }]),
+        )
+        .await?,
+    )?;
     let slot = scalar(&data["slot"])?;
     let status = match data.get("meta").and_then(|meta| meta.get("err")) {
         Some(Value::Null) => "Success",
@@ -555,6 +573,10 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     let mut result = Lookup::new(Chain::Solana, kind, target, data.clone());
     result.field("Slot", slot);
     result.field("Status", status);
+    result.field("Requested commitment", COMMITMENT);
+    result.notices.push(
+        "The requested commitment is provider-reported context, not an independent verification of fork canonicality.".into(),
+    );
     if status == "Execution status unavailable" {
         result.notices.push("Transaction metadata or execution error status is missing; success, failure, fees, and token movements cannot be fully verified.".into());
     }

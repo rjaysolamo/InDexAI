@@ -1,6 +1,7 @@
 use super::provider::Provider;
 use super::{
-    Chain, Lookup, RelatedTransaction, Result, amount, bad_provider, malformed_provider, missing, position, scalar,
+    Chain, Lookup, RelatedTransaction, Result, amount, bad_provider, malformed_provider,
+    missing, position, scalar,
 };
 use crate::api::error::ApiError;
 use axum::http::StatusCode;
@@ -510,24 +511,33 @@ fn validate_solana_transaction(value: &Value) -> Result<()> {
     if !value.is_object() || value.get("slot").and_then(Value::as_u64).is_none() {
         return Err(malformed_provider());
     }
-    if let Some(transaction) = value.get("transaction") {
-        if !transaction.is_object() {
-            return Err(malformed_provider());
-        }
-        if let Some(message) = transaction.get("message") {
-            if !message.is_object() {
-                return Err(malformed_provider());
-            }
-            if message.get("instructions").is_some_and(|value| !value.is_array()) {
-                return Err(malformed_provider());
-            }
-        }
+    if value
+        .get("transaction")
+        .filter(|transaction| !transaction.is_null())
+        .is_some_and(|transaction| {
+            !transaction.is_object()
+                || transaction
+                    .get("message")
+                    .filter(|message| !message.is_null())
+                    .is_some_and(|message| {
+                        !message.is_object()
+                            || message
+                                .get("instructions")
+                                .filter(|instructions| !instructions.is_null())
+                                .is_some_and(|instructions| !instructions.is_array())
+                    })
+        })
+    {
+        return Err(malformed_provider());
     }
-    if let Some(meta) = value.get("meta") {
+    if let Some(meta) = value.get("meta").filter(|meta| !meta.is_null()) {
         if !meta.is_object() {
             return Err(malformed_provider());
         }
-        if meta.get("err").is_some_and(|error| !error.is_null() && !error.is_object()) {
+        if meta
+            .get("err")
+            .is_some_and(|error| !error.is_null() && !error.is_object())
+        {
             return Err(malformed_provider());
         }
         for field in [
@@ -537,11 +547,17 @@ fn validate_solana_transaction(value: &Value) -> Result<()> {
             "preTokenBalances",
             "postTokenBalances",
         ] {
-            if meta.get(field).is_some_and(|value| !value.is_null() && !value.is_array()) {
+            if meta
+                .get(field)
+                .is_some_and(|value| !value.is_null() && !value.is_array())
+            {
                 return Err(malformed_provider());
             }
         }
-        if meta.get("fee").is_some_and(|fee| !fee.is_null() && fee.as_u64().is_none()) {
+        if meta
+            .get("fee")
+            .is_some_and(|fee| !fee.is_null() && fee.as_u64().is_none())
+        {
             return Err(malformed_provider());
         }
     }
@@ -568,12 +584,19 @@ async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Valu
                 tokio::time::sleep(std::time::Duration::from_millis(100 * (attempt + 1) as u64))
                     .await;
             }
+            Ok(value) if value.is_null() => return Err(missing()),
             Ok(value) => {
-                let value = found(value).map_err(|_| malformed_provider())?;
+                if !value.is_object() {
+                    return Err(malformed_provider());
+                }
                 validate_solana_transaction(&value)?;
                 return Ok(value);
-            },
-            Err(error) if error.0 == StatusCode::BAD_GATEWAY && attempt + 1 < MAX_ATTEMPTS => {
+            }
+            Err(error)
+                if error.0 == StatusCode::BAD_GATEWAY
+                    && error.1 != super::MALFORMED_PROVIDER_MESSAGE
+                    && attempt + 1 < MAX_ATTEMPTS =>
+            {
                 tokio::time::sleep(std::time::Duration::from_millis(100 * (attempt + 1) as u64))
                     .await;
             }

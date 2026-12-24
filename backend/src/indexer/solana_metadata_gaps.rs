@@ -266,8 +266,9 @@ mod tests {
             .await
             .unwrap();
 
+        let _lock = pool.acquire().await.unwrap();
         sqlx::query("SELECT pg_advisory_lock(712345678901)")
-            .execute(&pool)
+            .execute(&_lock)
             .await
             .unwrap();
 
@@ -397,7 +398,7 @@ mod tests {
             .unwrap();
 
         sqlx::query("SELECT pg_advisory_unlock(712345678901)")
-            .execute(&pool)
+            .execute(&_lock)
             .await
             .unwrap();
         pool.close().await;

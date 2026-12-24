@@ -76,6 +76,8 @@ These connections provide public lookups. Ethereum ERC-20 scanning, label resolu
 - `GET /api/v1/chains/{chain}/status` — live provider connection and latest position.
 - `GET /api/v1/chains/{chain}/{address|transaction}/{identifier}` — normalized public details and bounded activity.
 
+Solana transaction lookups also return a `solana_observation` object when the finalized blockhash has been reconciled and its observation can be read from PostgreSQL. It includes the cluster, signature, slot, blockhash, provider, commitment, canonical/orphaned status, and revision. This is provider-backed persisted context; it is not an independent consensus verification. If reconciliation or persistence is unavailable, the response includes a coverage notice instead.
+
 The frontend proxies only the listed read operations. It does not expose a general RPC gateway. Unknown chains/absent data return 404, invalid identifiers return 400, unconfigured providers return 503, and upstream failures return 502. For Zcash, a transaction unavailable from the node's index returns 404 with an indexing hint.
 
 Additional checks (Node 24+ for the native TypeScript test runner):

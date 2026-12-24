@@ -544,8 +544,7 @@ mod tests {
             .is_err()
         );
         let finalized_state = sqlx::query_as::<_, (String, String, i64)>(
-            "SELECT status, commitment, revision FROM solana_observations \\
-             WHERE cluster = 'devnet' AND signature = $1 AND blockhash = 'block-a'",
+            "SELECT status, commitment, revision FROM solana_observations WHERE cluster = 'devnet' AND signature = $1 AND blockhash = 'block-a'",
         )
         .bind(&finalized_signature)
         .fetch_one(&pool)

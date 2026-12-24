@@ -1,7 +1,7 @@
 use super::provider::Provider;
 use super::{
-    Chain, Lookup, RelatedTransaction, Result, amount, bad_provider, malformed_provider,
-    missing, position, scalar,
+    Chain, Lookup, RelatedTransaction, Result, amount, bad_provider, malformed_provider, missing,
+    position, scalar,
 };
 use crate::api::error::ApiError;
 use axum::http::StatusCode;

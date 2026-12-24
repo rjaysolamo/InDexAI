@@ -724,13 +724,14 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
     });
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
 
-    adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
+    adapters::append_solana_token_transfers(&mut lookup, &transaction, "devnet").unwrap();
 
     let values: Vec<_> = lookup
         .fields
         .iter()
         .map(|field| field.value.as_str())
         .collect();
+    assert!(values.iter().all(|value| value.contains("network devnet")));
     assert!(values.iter().any(|value| {
         value.contains("spl-token transferChecked")
             && value.contains("instruction 0")
@@ -755,6 +756,60 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
     );
 }
 
+#[tokio::test]
+async fn solana_transaction_lookup_uses_configured_cluster_for_token_transfers() {
+    let signature = "1".repeat(64);
+    let (provider, _, task) = start_mock(Mock {
+        override_response: Some((
+            StatusCode::OK,
+            json!({"result": {
+                "slot": 123,
+                "meta": {
+                    "err": null,
+                    "fee": 5000,
+                    "preTokenBalances": [],
+                    "postTokenBalances": [],
+                    "innerInstructions": []
+                },
+                "transaction": {
+                    "signatures": [signature],
+                    "message": {
+                        "accountKeys": ["FeePayer"],
+                        "instructions": [{
+                            "program": "spl-token",
+                            "parsed": {"type": "transferChecked", "info": {
+                                "source": "SourceAccount",
+                                "destination": "DestinationAccount",
+                                "mint": "TokenMint",
+                                "tokenAmount": {"amount": "123", "decimals": 0}
+                            }}
+                        }]
+                    }
+                }
+            }}),
+        )),
+        ..Default::default()
+    })
+    .await;
+
+    let result = adapters::lookup_with_cluster(
+        Chain::Solana,
+        "transaction",
+        &signature,
+        &provider,
+        "devnet",
+    )
+    .await
+    .unwrap();
+
+    assert!(result.fields.iter().any(|field| {
+        field.value.contains("network devnet")
+            && field.value.contains("mint TokenMint")
+            && field.value.contains("raw amount 123")
+            && field.value.contains("decimals 0")
+    }));
+    task.abort();
+}
 #[test]
 fn solana_parsed_token_transfers_disclose_unresolved_metadata() {
     let transaction = json!({
@@ -776,7 +831,7 @@ fn solana_parsed_token_transfers_disclose_unresolved_metadata() {
     });
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
 
-    adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
+    adapters::append_solana_token_transfers(&mut lookup, &transaction, "mainnet-beta").unwrap();
 
     assert!(lookup.fields.iter().any(|field| {
         field.value.contains("mint unavailable")
@@ -811,7 +866,7 @@ fn solana_parsed_token_transfers_skip_failed_transactions() {
     });
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
 
-    adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
+    adapters::append_solana_token_transfers(&mut lookup, &transaction, "mainnet-beta").unwrap();
 
     assert!(lookup.fields.is_empty());
     assert!(
@@ -846,7 +901,7 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
     });
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
 
-    assert!(adapters::append_solana_token_transfers(&mut lookup, &transaction).is_err());
+    assert!(adapters::append_solana_token_transfers(&mut lookup, &transaction, "mainnet-beta").is_err());
 
     let overflow = json!({
         "transaction": {"message": {"instructions": [{
@@ -859,7 +914,7 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
         }]}},
         "meta": {"err": null}
     });
-    assert!(adapters::append_solana_token_transfers(&mut lookup, &overflow).is_err());
+    assert!(adapters::append_solana_token_transfers(&mut lookup, &overflow, "mainnet-beta").is_err());
 }
 
 #[tokio::test]

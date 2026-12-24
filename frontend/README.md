@@ -53,7 +53,7 @@ Configure these variables in **backend/.env**, never in the browser:
 
 | Chain | Variable / protocol | Default | Available lookup data |
 | --- | --- | --- | --- |
-| Solana | `SOLANA_RPC_URL` / JSON-RPC | `https://api.mainnet-beta.solana.com` | Finalized native SOL balance, 20 recent signatures, parsed transactions up to version 0 |
+| Solana | `SOLANA_RPC_URL` / JSON-RPC | `https://api.mainnet-beta.solana.com` | Finalized native SOL balance, 20 recent signatures, parsed transactions up to version 1 |
 | Bitcoin | `BITCOIN_API_URL` / Esplora REST | `https://blockstream.info/api` | Confirmed balance, unconfirmed balance change, first page of address history, transaction inputs/outputs |
 | Zcash | `ZCASH_RPC_URL` / zcashd-compatible JSON-RPC | **No default: configure a node** | Transparent/Sprout/Sapling/unified address validation and public transaction data |
 | Monero | `MONERO_RPC_URL` / daemon HTTP RPC | `https://xmr-node.cakewallet.com:18081` | Public transaction metadata and daemon height; no public address balance/history |
@@ -76,7 +76,7 @@ These connections provide public lookups. Ethereum ERC-20 scanning, label resolu
 - `GET /api/v1/chains/{chain}/status` — live provider connection and latest position.
 - `GET /api/v1/chains/{chain}/{address|transaction}/{identifier}` — normalized public details and bounded activity.
 
-Solana transaction lookups also return a `solana_observation` object when the finalized blockhash has been reconciled and its observation can be read from PostgreSQL. It includes the cluster, signature, slot, blockhash, provider, commitment, canonical/orphaned status, and revision. This is provider-backed persisted context; it is not an independent consensus verification. If reconciliation or persistence is unavailable, the response includes a coverage notice instead.
+Solana transaction lookups also return a `solana_observation` object when the finalized blockhash has been reconciled and its observation can be read from PostgreSQL. It includes the cluster, signature, slot, blockhash, provider, commitment, canonical/orphaned status, and revision. This is provider-backed persisted context; it is not an independent consensus verification. If reconciliation or persistence is unavailable, the response includes a coverage notice instead. Transaction lookups declare support through transaction version 1 and retry temporary provider failures or null results up to three times with bounded backoff. A transaction absent from the provider returns 404; pruned or unavailable history returns 410; an unsupported transaction version returns 501. These statuses describe provider availability, not proof that a signature never existed.
 
 The frontend proxies only the listed read operations. It does not expose a general RPC gateway. Unknown chains/absent data return 404, invalid identifiers return 400, unconfigured providers return 503, and upstream failures return 502. For Zcash, a transaction unavailable from the node's index returns 404 with an indexing hint.
 

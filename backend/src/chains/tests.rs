@@ -672,8 +672,11 @@ fn solana_token_balance_deltas_reject_malformed_or_ambiguous_provider_data() {
 #[test]
 fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
     let transaction = json!({
+        "slot": 42,
         "transaction": {
+            "signatures": ["signature"],
             "message": {
+                "accountKeys": ["InnerSource", "InnerDestination"],
                 "instructions": [{
                     "program": "spl-token",
                     "parsed": {
@@ -690,6 +693,16 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
         },
         "meta": {
             "err": null,
+            "preTokenBalances": [{
+                "accountIndex": 0,
+                "mint": "InnerMint",
+                "uiTokenAmount": {"amount": "100", "decimals": 9}
+            }],
+            "postTokenBalances": [{
+                "accountIndex": 1,
+                "mint": "InnerMint",
+                "uiTokenAmount": {"amount": "9007199254741093", "decimals": 9}
+            }],
             "innerInstructions": [{
                 "index": 2,
                 "instructions": [{
@@ -725,8 +738,11 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
     assert!(values.iter().any(|value| {
         value.contains("spl-token-2022 transfer")
             && value.contains("inner instruction 2:0")
+            && value.contains("mint InnerMint")
             && value.contains("raw amount 9007199254740993")
-            && value.contains("decimals unavailable")
+            && value.contains("decimals 9")
+            && value.contains("mint source transaction token balances")
+            && value.contains("decimals source transaction token balances")
     }));
     assert!(
         lookup
@@ -772,7 +788,9 @@ fn solana_parsed_token_transfers_skip_failed_transactions() {
 #[test]
 fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
     let transaction = json!({
+        "slot": 42,
         "transaction": {
+            "signatures": ["signature"],
             "message": {
                 "instructions": [{
                     "program": "spl-token",

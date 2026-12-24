@@ -1,6 +1,6 @@
 use super::provider::Provider;
 use super::{
-    Chain, Lookup, RelatedTransaction, Result, amount, bad_provider, missing, position, scalar,
+    Chain, Lookup, RelatedTransaction, Result, amount, bad_provider, malformed_provider, missing, position, scalar,
 };
 use crate::api::error::ApiError;
 use axum::http::StatusCode;
@@ -506,6 +506,48 @@ pub(super) fn append_solana_token_transfers(
     Ok(())
 }
 
+fn validate_solana_transaction(value: &Value) -> Result<()> {
+    if !value.is_object() || value.get("slot").and_then(Value::as_u64).is_none() {
+        return Err(malformed_provider());
+    }
+    if let Some(transaction) = value.get("transaction") {
+        if !transaction.is_object() {
+            return Err(malformed_provider());
+        }
+        if let Some(message) = transaction.get("message") {
+            if !message.is_object() {
+                return Err(malformed_provider());
+            }
+            if message.get("instructions").is_some_and(|value| !value.is_array()) {
+                return Err(malformed_provider());
+            }
+        }
+    }
+    if let Some(meta) = value.get("meta") {
+        if !meta.is_object() {
+            return Err(malformed_provider());
+        }
+        if meta.get("err").is_some_and(|error| !error.is_null() && !error.is_object()) {
+            return Err(malformed_provider());
+        }
+        for field in [
+            "preBalances",
+            "postBalances",
+            "innerInstructions",
+            "preTokenBalances",
+            "postTokenBalances",
+        ] {
+            if meta.get(field).is_some_and(|value| !value.is_null() && !value.is_array()) {
+                return Err(malformed_provider());
+            }
+        }
+        if meta.get("fee").is_some_and(|fee| !fee.is_null() && fee.as_u64().is_none()) {
+            return Err(malformed_provider());
+        }
+    }
+    Ok(())
+}
+
 async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Value> {
     const MAX_ATTEMPTS: u32 = 3;
 
@@ -526,7 +568,11 @@ async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Valu
                 tokio::time::sleep(std::time::Duration::from_millis(100 * (attempt + 1) as u64))
                     .await;
             }
-            Ok(value) => return found(value),
+            Ok(value) => {
+                let value = found(value).map_err(|_| malformed_provider())?;
+                validate_solana_transaction(&value)?;
+                return Ok(value);
+            },
             Err(error) if error.0 == StatusCode::BAD_GATEWAY && attempt + 1 < MAX_ATTEMPTS => {
                 tokio::time::sleep(std::time::Duration::from_millis(100 * (attempt + 1) as u64))
                     .await;
@@ -581,7 +627,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     }
 
     let data = solana_transaction(target, p).await?;
-    let slot = scalar(&data["slot"])?;
+    let slot = scalar(&data["slot"]).map_err(|_| malformed_provider())?;
     let status = match data.get("meta").and_then(|meta| meta.get("err")) {
         Some(Value::Null) => "Success",
         Some(_) => "Failed",
@@ -590,7 +636,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     let fee = if data["meta"]["fee"].is_null() {
         None
     } else {
-        Some(amount(&data["meta"]["fee"], 9, "SOL")?)
+        Some(amount(&data["meta"]["fee"], 9, "SOL").map_err(|_| malformed_provider())?)
     };
     let mut result = Lookup::new(Chain::Solana, kind, target, data.clone());
     result.field("Slot", slot);
@@ -643,10 +689,10 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     {
         result.field("Fee payer", key);
     }
-    append_solana_account_lifecycle(&mut result, &data)?;
-    append_solana_native_transfers(&mut result, &data)?;
-    append_solana_token_balance_changes(&mut result, &data)?;
-    append_solana_token_transfers(&mut result, &data)?;
+    append_solana_account_lifecycle(&mut result, &data).map_err(|_| malformed_provider())?;
+    append_solana_native_transfers(&mut result, &data).map_err(|_| malformed_provider())?;
+    append_solana_token_balance_changes(&mut result, &data).map_err(|_| malformed_provider())?;
+    append_solana_token_transfers(&mut result, &data).map_err(|_| malformed_provider())?;
     Ok(result)
 }
 

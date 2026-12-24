@@ -91,9 +91,9 @@ pub async fn get(
             i16,
         ),
     >(
-        "SELECT cluster, signature, provider, status, retryable, attempts, \
-         first_seen_at::text, last_seen_at::text, next_retry_at::text, resolved_at::text, \
-         last_http_status FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2,
+        "SELECT cluster, signature, provider, status, retryable, attempts,
+         first_seen_at::text, last_seen_at::text, next_retry_at::text, resolved_at::text,
+         last_http_status FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
     )
     .bind(cluster)
     .bind(signature)

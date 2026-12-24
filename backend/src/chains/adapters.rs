@@ -250,9 +250,10 @@ fn append_solana_lifecycle_instruction(
         return Ok(true);
     }
 
-    if ["spl-token", "spl-token-2022"].contains(&program.unwrap_or(""))
+    if program.is_some_and(|name| ["spl-token", "spl-token-2022"].contains(&name))
         && instruction_type == Some("closeAccount")
     {
+        let program = program.ok_or_else(bad_provider)?;
         let info = info.ok_or_else(bad_provider)?;
         let account = info
             .get("account")

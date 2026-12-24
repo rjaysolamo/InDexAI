@@ -212,7 +212,7 @@ mod tests {
 
         sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
             .bind(&signature)
-        .execute(&pool)
+            .execute(&pool)
             .await
             .unwrap();
 

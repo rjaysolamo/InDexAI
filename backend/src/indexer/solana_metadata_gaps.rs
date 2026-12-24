@@ -17,7 +17,10 @@ pub struct SolanaMetadataGap {
     pub last_http_status: i16,
 }
 
-fn classify(status: StatusCode) -> (&'static str, bool) {
+fn classify(status: StatusCode, malformed: bool) -> (&'static str, bool) {
+    if malformed {
+        return ("malformed", false);
+    }
     match status {
         StatusCode::NOT_FOUND => ("missing", true),
         StatusCode::GONE => ("pruned", false),
@@ -32,8 +35,9 @@ pub async fn record(
     signature: &str,
     provider: &str,
     http_status: StatusCode,
+    malformed: bool,
 ) -> Result<(), sqlx::Error> {
-    let (status, retryable) = classify(http_status);
+    let (status, retryable) = classify(http_status, malformed);
     sqlx::query(
         "INSERT INTO solana_metadata_gaps \
          (cluster, signature, provider, status, retryable, last_http_status, next_retry_at) \
@@ -135,15 +139,19 @@ mod tests {
 
     #[test]
     fn classifies_provider_gap_retry_policy() {
-        assert_eq!(classify(StatusCode::NOT_FOUND), ("missing", true));
-        assert_eq!(classify(StatusCode::GONE), ("pruned", false));
+        assert_eq!(classify(StatusCode::NOT_FOUND, false), ("missing", true));
+        assert_eq!(classify(StatusCode::GONE, false), ("pruned", false));
         assert_eq!(
-            classify(StatusCode::NOT_IMPLEMENTED),
+            classify(StatusCode::NOT_IMPLEMENTED, false),
             ("unsupported", false)
         );
         assert_eq!(
-            classify(StatusCode::BAD_GATEWAY),
+            classify(StatusCode::BAD_GATEWAY, false),
             ("provider_unavailable", true)
+        );
+        assert_eq!(
+            classify(StatusCode::BAD_GATEWAY, true),
+            ("malformed", false)
         );
     }
 
@@ -175,6 +183,12 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0003_solana_malformed_metadata_gaps.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let signature = format!("gap-test-{}", std::process::id());
         record(
@@ -183,6 +197,7 @@ mod tests {
             &signature,
             "rpc.example.test",
             StatusCode::NOT_FOUND,
+            false,
         )
         .await
         .unwrap();
@@ -198,6 +213,7 @@ mod tests {
             &signature,
             "rpc.example.test",
             StatusCode::BAD_GATEWAY,
+            false,
         )
         .await
         .unwrap();

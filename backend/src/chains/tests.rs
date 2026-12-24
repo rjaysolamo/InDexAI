@@ -1353,18 +1353,24 @@ async fn solana_transaction_reports_fee_separately_from_transfer_evidence() {
     assert!(result.fields.iter().any(|field| {
         field.label == "Transaction fee" && field.value == "0.000005 SOL (5000 lamports)"
     }));
-    assert!(result
-        .fields
-        .iter()
-        .any(|field| field.label == "Fee payer" && field.value == "FeePayer"));
-    assert!(result
-        .fields
-        .iter()
-        .all(|field| field.label != "Executed native SOL transfer"));
-    assert!(result
-        .notices
-        .iter()
-        .any(|notice| notice.contains("separate from transfer instructions")));
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| field.label == "Fee payer" && field.value == "FeePayer")
+    );
+    assert!(
+        result
+            .fields
+            .iter()
+            .all(|field| field.label != "Executed native SOL transfer")
+    );
+    assert!(
+        result
+            .notices
+            .iter()
+            .any(|notice| notice.contains("separate from transfer instructions"))
+    );
 
     task.abort();
 }

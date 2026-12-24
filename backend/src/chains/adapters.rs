@@ -401,7 +401,9 @@ pub(super) fn append_solana_native_transfers(
     Ok(())
 }
 
-fn token_metadata_source(source: Option<crate::indexer::solana::TokenMetadataSource>) -> &'static str {
+fn token_metadata_source(
+    source: Option<crate::indexer::solana::TokenMetadataSource>,
+) -> &'static str {
     match source {
         Some(crate::indexer::solana::TokenMetadataSource::Instruction) => "instruction",
         Some(crate::indexer::solana::TokenMetadataSource::TransactionTokenBalances) => {

@@ -152,11 +152,17 @@ mod tests {
         let Ok(database_url) = std::env::var("DATABASE_URL") else {
             return;
         };
-        let pool = sqlx::PgPool::connect(&database_url).await.unwrap();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url)
+            .await
+            .unwrap();
+
         sqlx::query("SELECT pg_advisory_lock(712345678901)")
             .execute(&pool)
             .await
             .unwrap();
+
         sqlx::raw_sql(include_str!(
             "../../migrations/0001_solana_observations.sql"
         ))
@@ -204,11 +210,14 @@ mod tests {
         assert!(resolved.resolved_at.is_some());
         assert!(resolved.next_retry_at.is_none());
 
-        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
-            .bind(&signature)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1",
+        )
+        .bind(&signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+
         sqlx::query("SELECT pg_advisory_unlock(712345678901)")
             .execute(&pool)
             .await

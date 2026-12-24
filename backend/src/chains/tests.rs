@@ -50,6 +50,7 @@ async fn respond(State(state): State<Mock>, request: Request) -> axum::response:
             json!([{"signature":"1".repeat(64),"slot":123,"err":null}])
         }
         Some("getTransaction") => json!({"slot":123,"meta":{"err":null,"fee":5000}}),
+        Some("getBlock") => json!({"blockhash":"finalized-block-hash"}),
         Some("getblockchaininfo") => json!({"blocks":123}),
         Some("validateaddress" | "z_validateaddress") => {
             json!({"isvalid":true,"ismine":true,"private_wallet_metadata":"DO_NOT_EXPOSE"})
@@ -775,4 +776,29 @@ fn solana_account_lifecycle_skips_failed_transactions() {
 
     assert!(lookup.fields.is_empty());
     assert_eq!(lookup.notices, vec![Chain::Solana.notice().to_owned()]);
+}
+
+#[tokio::test]
+async fn finalized_blockhash_uses_finalized_get_block_and_safe_provider_identity() {
+    let (provider, state, task) = mock(false).await;
+
+    let blockhash = finalized_blockhash(&provider, 123).await;
+
+    assert_eq!(blockhash.as_deref(), Some("finalized-block-hash"));
+    assert!(state.calls.lock().unwrap().iter().any(|(_, body)| {
+        body["method"] == "getBlock"
+            && body["params"][0] == 123
+            && body["params"][1]["commitment"] == "finalized"
+            && body["params"][1]["transactionDetails"] == "none"
+    }));
+    assert_eq!(
+        Provider::new(
+            Some("https://rpc.example.test/path?api-key=do-not-store".into()),
+            None
+        )
+        .source(),
+        "rpc.example.test"
+    );
+
+    task.abort();
 }

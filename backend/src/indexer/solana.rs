@@ -339,6 +339,10 @@ mod tests {
         assert_eq!(transfers[0].amount, "2500000");
         assert_eq!(transfers[0].decimals, Some(6));
         assert_eq!(transfers[1].amount, "7");
+        assert_eq!(transfers[1].mint, None);
+        assert_eq!(transfers[1].mint_source, None);
+        assert_eq!(transfers[1].decimals, None);
+        assert_eq!(transfers[1].decimals_source, None);
         assert_eq!(transfers[1].inner_instruction_index, Some(0));
         assert_eq!(transfers[1].network, "mainnet-beta");
     }
@@ -371,6 +375,120 @@ mod tests {
         let transfers = parse_token_transfers(&value).expect("valid u64 token amount");
         assert_eq!(transfers[0].amount, "18446744073709551615");
         assert_eq!(transfers[0].decimals, Some(0));
+    }
+
+    #[test]
+    fn unchecked_transfers_resolve_mint_and_decimals_from_token_balances() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0] = serde_json::json!({
+            "program": "spl-token-2022",
+            "parsed": {"type": "transfer", "info": {
+                "source": "source-account",
+                "destination": "destination-account",
+                "amount": "123456789"
+            }}
+        });
+        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
+            {"pubkey": "source-account", "signer": false, "writable": true},
+            "destination-account"
+        ]);
+        value["meta"]["innerInstructions"] = serde_json::json!([]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-address",
+            "uiTokenAmount": {"amount": "200", "decimals": 9}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "mint-address",
+            "uiTokenAmount": {"amount": "323456989", "decimals": 9}
+        }]);
+
+        let transfers = parse_token_transfers(&value).expect("token balance metadata");
+        assert_eq!(transfers.len(), 1);
+        assert_eq!(transfers[0].mint.as_deref(), Some("mint-address"));
+        assert_eq!(transfers[0].decimals, Some(9));
+        assert_eq!(
+            transfers[0].mint_source,
+            Some(TokenMetadataSource::TransactionTokenBalances)
+        );
+        assert_eq!(
+            transfers[0].decimals_source,
+            Some(TokenMetadataSource::TransactionTokenBalances)
+        );
+        assert_eq!(transfers[0].amount, "123456789");
+    }
+
+    #[test]
+    fn token_transfers_reject_conflicting_source_and_destination_metadata() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0] = serde_json::json!({
+            "program": "spl-token",
+            "parsed": {"type": "transfer", "info": {
+                "source": "source-account",
+                "destination": "destination-account",
+                "amount": "10"
+            }}
+        });
+        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
+            "source-account",
+            "destination-account"
+        ]);
+        value["meta"]["innerInstructions"] = serde_json::json!([]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-a",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "mint-b",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
+    fn token_balance_metadata_cannot_override_checked_instruction_metadata() {
+        let mut value = transaction();
+        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
+            "source-account",
+            "destination-account"
+        ]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "different-mint",
+            "uiTokenAmount": {"amount": "2500000", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "different-mint",
+            "uiTokenAmount": {"amount": "2500000", "decimals": 6}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
+    fn conflicting_pre_and_post_token_account_metadata_is_rejected() {
+        let mut value = transaction();
+        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
+            "source-account",
+            "destination-account"
+        ]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-a",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-a",
+            "uiTokenAmount": {"amount": "10", "decimals": 9}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
     }
 
     #[test]

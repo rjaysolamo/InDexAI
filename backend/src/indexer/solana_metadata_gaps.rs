@@ -116,7 +116,7 @@ pub async fn claim_due(
         "WITH due AS (SELECT cluster, signature FROM solana_metadata_gaps \
          WHERE cluster = $1 AND provider = $2 AND retryable \
            AND resolved_at IS NULL AND next_retry_at <= NOW() AND attempts < $4 \
-         ORDER BY next_retry_at FOR UPDATE SKIP LOCKED LIMIT $3) \
+         ORDER BY next_retry_at LIMIT $3 FOR UPDATE SKIP LOCKED) \
          UPDATE solana_metadata_gaps AS gaps \
          SET next_retry_at = NOW() + make_interval(secs => $5) \
          FROM due WHERE gaps.cluster = due.cluster AND gaps.signature = due.signature \
@@ -258,6 +258,12 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0004_solana_recovered_metadata.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let signature = format!("gap-test-{}", std::process::id());
         record(
@@ -275,6 +281,24 @@ mod tests {
         assert!(first.retryable);
         assert_eq!(first.attempts, 1);
         assert!(first.next_retry_at.is_some());
+
+        sqlx::query(
+            "UPDATE solana_metadata_gaps SET next_retry_at = NOW() \
+             WHERE cluster = 'devnet' AND signature = $1",
+        )
+        .bind(&signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let claimed = claim_due(&pool, "devnet", "rpc.example.test", 10)
+            .await
+            .unwrap();
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].signature, signature);
+        assert!(claim_due(&pool, "devnet", "rpc.example.test", 10)
+            .await
+            .unwrap()
+            .is_empty());
 
         record(
             &pool,
@@ -305,10 +329,13 @@ mod tests {
         assert!(!malformed.retryable);
         assert!(malformed.next_retry_at.is_none());
 
-        resolve(&pool, "devnet", &signature).await.unwrap();
+        resolve_with_metadata(&pool, "devnet", &signature, r#"{"slot":42}"#)
+            .await
+            .unwrap();
         let resolved = get(&pool, "devnet", &signature).await.unwrap().unwrap();
         assert!(resolved.resolved_at.is_some());
         assert!(resolved.next_retry_at.is_none());
+        assert_eq!(resolved.recovered_metadata.as_deref(), Some(r#"{"slot":42}"#));
 
         sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
             .bind(&signature)

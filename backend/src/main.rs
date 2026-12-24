@@ -56,7 +56,7 @@ async fn scan_erc20(
 async fn main() -> Result<()> {
     let config = config::Config::from_env()?;
 
-    let _pool = db::initialize(&config).await?;
+    let pool = db::initialize(&config).await?;
 
     let rpc = rpc::RpcClient::new(config.rpc_url.clone());
 
@@ -87,7 +87,7 @@ async fn main() -> Result<()> {
             get(scan_erc20),
         )
         .with_state(app_state)
-        .merge(chains::router(chains::Connections::from_env()));
+        .merge(chains::router(chains::Connections::from_env().with_pool(pool.clone())));
 
     let address = SocketAddr::from((config.host, config.port));
 

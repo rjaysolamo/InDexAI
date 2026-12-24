@@ -150,9 +150,9 @@ fn required_string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
 
 fn required_digits(value: &Value, key: &str) -> Result<String> {
     let amount = required_string(value, key)?;
-    if !amount.bytes().all(|byte| byte.is_ascii_digit()) {
-        bail!("invalid raw SPL transfer amount");
-    }
+    amount
+        .parse::<u64>()
+        .map_err(|_| anyhow::anyhow!("invalid raw SPL transfer amount"))?;
     Ok(amount.to_owned())
 }
 

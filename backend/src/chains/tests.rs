@@ -597,6 +597,52 @@ fn solana_token_balance_deltas_preserve_raw_precision_and_account_context() {
 }
 
 #[test]
+fn solana_token_balance_deltas_preserve_zero_decimals_and_maximum_raw_amount() {
+    let transaction = json!({
+        "meta": {
+            "preTokenBalances": [{
+                "accountIndex": 1,
+                "mint": "MintZero",
+                "uiTokenAmount": {"amount": "0", "decimals": 0}
+            }],
+            "postTokenBalances": [{
+                "accountIndex": 1,
+                "mint": "MintZero",
+                "uiTokenAmount": {"amount": "18446744073709551615", "decimals": 0}
+            }]
+        }
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_token_balance_changes(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.iter().any(|field| {
+        field.value.contains("MintZero") && field.value.contains("+18446744073709551615")
+    }));
+}
+
+#[test]
+fn solana_token_balance_deltas_reject_conflicting_decimals_for_a_mint() {
+    let transaction = json!({
+        "meta": {
+            "preTokenBalances": [{
+                "accountIndex": 1,
+                "mint": "MintA",
+                "uiTokenAmount": {"amount": "10", "decimals": 6}
+            }],
+            "postTokenBalances": [{
+                "accountIndex": 2,
+                "mint": "MintA",
+                "uiTokenAmount": {"amount": "20", "decimals": 9}
+            }]
+        }
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    assert!(adapters::append_solana_token_balance_changes(&mut lookup, &transaction).is_err());
+}
+
+#[test]
 fn solana_token_balance_deltas_reject_malformed_or_ambiguous_provider_data() {
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
     let malformed = json!({
@@ -746,6 +792,19 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
 
     assert!(adapters::append_solana_token_transfers(&mut lookup, &transaction).is_err());
+
+    let overflow = json!({
+        "transaction": {"message": {"instructions": [{
+            "program": "spl-token",
+            "parsed": {"type": "transfer", "info": {
+                "source": "SourceAccount",
+                "destination": "DestinationAccount",
+                "amount": "18446744073709551616"
+            }}
+        }]}},
+        "meta": {"err": null}
+    });
+    assert!(adapters::append_solana_token_transfers(&mut lookup, &overflow).is_err());
 }
 
 #[tokio::test]

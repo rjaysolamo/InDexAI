@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -117,11 +117,12 @@ fn parse_instruction(
             Some(decimals),
         )
     } else {
-        (
-            required_digits(info, "amount")?,
-            info.get("mint").and_then(Value::as_str).map(str::to_owned),
-            None,
-        )
+        let mint = match info.get("mint") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
+            _ => anyhow::bail!("invalid SPL transfer mint"),
+        };
+        (required_digits(info, "amount")?, mint, None)
     };
 
     transfers.push(SolanaTokenTransfer {
@@ -150,9 +151,9 @@ fn required_string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
 
 fn required_digits(value: &Value, key: &str) -> Result<String> {
     let amount = required_string(value, key)?;
-    if !amount.bytes().all(|byte| byte.is_ascii_digit()) {
-        bail!("invalid raw SPL transfer amount");
-    }
+    amount
+        .parse::<u64>()
+        .map_err(|_| anyhow::anyhow!("invalid raw SPL transfer amount"))?;
     Ok(amount.to_owned())
 }
 
@@ -216,11 +217,26 @@ mod tests {
     }
 
     #[test]
-    fn malformed_raw_amount_is_rejected() {
+    fn malformed_and_out_of_range_raw_amounts_are_rejected() {
         let mut value = transaction();
         value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] =
             serde_json::json!("1.25");
         assert!(parse_token_transfers(&value).is_err());
+
+        value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] =
+            serde_json::json!("18446744073709551616");
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
+    fn zero_decimal_and_maximum_raw_amount_are_preserved() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"] =
+            serde_json::json!({"amount": "18446744073709551615", "decimals": 0});
+
+        let transfers = parse_token_transfers(&value).expect("valid u64 token amount");
+        assert_eq!(transfers[0].amount, "18446744073709551615");
+        assert_eq!(transfers[0].decimals, Some(0));
     }
 
     #[test]

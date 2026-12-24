@@ -216,11 +216,26 @@ mod tests {
     }
 
     #[test]
-    fn malformed_raw_amount_is_rejected() {
+    fn malformed_and_out_of_range_raw_amounts_are_rejected() {
         let mut value = transaction();
         value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] =
             serde_json::json!("1.25");
         assert!(parse_token_transfers(&value).is_err());
+
+        value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"]["amount"] =
+            serde_json::json!("18446744073709551616");
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
+    fn zero_decimal_and_maximum_raw_amount_are_preserved() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"] =
+            serde_json::json!({"amount": "18446744073709551615", "decimals": 0});
+
+        let transfers = parse_token_transfers(&value).expect("valid u64 token amount");
+        assert_eq!(transfers[0].amount, "18446744073709551615");
+        assert_eq!(transfers[0].decimals, Some(0));
     }
 
     #[test]

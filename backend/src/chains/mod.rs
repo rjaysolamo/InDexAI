@@ -13,6 +13,7 @@ use axum::{
 use provider::Provider;
 use serde::Serialize;
 use serde_json::Value;
+use sqlx::PgPool;
 
 type Result<T> = std::result::Result<T, ApiError>;
 
@@ -84,6 +85,8 @@ impl Chain {
 #[derive(Clone)]
 pub struct Connections {
     providers: Vec<(Chain, Provider)>,
+    pool: Option<PgPool>,
+    solana_cluster: String,
 }
 impl Connections {
     pub fn from_env() -> Self {
@@ -92,7 +95,14 @@ impl Connections {
                 .into_iter()
                 .map(|chain| (chain, Provider::from_env(chain)))
                 .collect(),
+            pool: None,
+            solana_cluster: std::env::var("SOLANA_CLUSTER")
+                .unwrap_or_else(|_| "mainnet-beta".into()),
         }
+    }
+    pub fn with_pool(mut self, pool: PgPool) -> Self {
+        self.pool = Some(pool);
+        self
     }
     fn provider(&self, chain: Chain) -> &Provider {
         &self
@@ -194,9 +204,67 @@ async fn lookup(
             "Invalid address or transaction identifier for this chain.".into(),
         ));
     }
-    Ok(Json(
-        adapters::lookup(chain, &kind, &target, state.provider(chain)).await?,
-    ))
+    let mut result = adapters::lookup(chain, &kind, &target, state.provider(chain)).await?;
+
+    if chain == Chain::Solana && kind == "transaction" {
+        if let Some(pool) = &state.pool {
+            let transaction: Value =
+                serde_json::from_str(&result.public_data).unwrap_or(Value::Null);
+            let slot = transaction
+                .get("slot")
+                .and_then(Value::as_u64)
+                .and_then(|value| i64::try_from(value).ok());
+            let observation = if let Some(slot) = slot {
+                match state
+                    .provider(Chain::Solana)
+                    .rpc(
+                        "getBlock",
+                        serde_json::json!([slot, {
+                            "commitment": "finalized",
+                            "transactionDetails": "none",
+                            "rewards": false
+                        }]),
+                    )
+                    .await
+                {
+                    Ok(block) => block["blockhash"]
+                        .as_str()
+                        .map(|blockhash| (slot, blockhash.to_owned())),
+                    Err(_) => None,
+                }
+            } else {
+                None
+            };
+
+            if let Some((slot, blockhash)) = observation {
+                let record = crate::indexer::solana_observations::SolanaObservation {
+                    cluster: state.solana_cluster.clone(),
+                    signature: target.clone(),
+                    slot,
+                    blockhash,
+                    provider: state.provider(Chain::Solana).source(),
+                    commitment: "finalized".into(),
+                    status: "canonical".into(),
+                    revision: 1,
+                };
+                match crate::indexer::solana_observations::replace_fork(pool, &record).await {
+                    Ok(changed) => result.field(
+                        "Persisted finalized observation",
+                        if changed { "Recorded or reconciled" } else { "Already current" },
+                    ),
+                    Err(_) => result.notices.push(
+                        "The finalized transaction was returned, but its observation could not be persisted or reconciled.".into(),
+                    ),
+                }
+            } else {
+                result.notices.push(
+                    "The finalized transaction was returned, but the containing blockhash could not be verified; no canonical observation was persisted.".into(),
+                );
+            }
+        }
+    }
+
+    Ok(Json(result))
 }
 fn bad_provider() -> ApiError {
     ApiError(

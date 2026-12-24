@@ -232,10 +232,49 @@ fn append_solana_native_instruction(
     Ok(true)
 }
 
+fn solana_closed_account_refund(transaction: &Value, account: &str) -> Result<Option<u64>> {
+    let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
+        return Ok(None);
+    };
+    let (Some(pre), Some(post), Some(keys)) = (
+        meta.get("preBalances").and_then(Value::as_array),
+        meta.get("postBalances").and_then(Value::as_array),
+        transaction
+            .pointer("/transaction/message/accountKeys")
+            .and_then(Value::as_array),
+    ) else {
+        return Ok(None);
+    };
+    if pre.len() != keys.len() || post.len() != keys.len() {
+        return Err(bad_provider());
+    }
+
+    let mut account_index = None;
+    for (index, key) in keys.iter().enumerate() {
+        let address = key
+            .as_str()
+            .or_else(|| key.get("pubkey").and_then(Value::as_str))
+            .ok_or_else(bad_provider)?;
+        if address == account && account_index.replace(index).is_some() {
+            return Err(bad_provider());
+        }
+    }
+    let Some(index) = account_index else {
+        return Ok(None);
+    };
+    let before = pre[index].as_u64().ok_or_else(bad_provider)?;
+    let after = post[index].as_u64().ok_or_else(bad_provider)?;
+
+    // The closed account's pre-balance is returned to its close destination.
+    // It can include wrapped SOL, so it is not necessarily rent alone.
+    Ok((before > 0 && after == 0).then_some(before))
+}
+
 fn append_solana_lifecycle_instruction(
     result: &mut Lookup,
     instruction: &Value,
     location: &str,
+    transaction: &Value,
 ) -> Result<bool> {
     let program = instruction.get("program").and_then(Value::as_str);
     let Some(parsed) = instruction.get("parsed") else {
@@ -283,9 +322,19 @@ fn append_solana_lifecycle_instruction(
             .get("destination")
             .and_then(Value::as_str)
             .ok_or_else(bad_provider)?;
+        let refund = solana_closed_account_refund(transaction, account)?;
+        let refund_evidence = match refund {
+            Some(lamports) => format!(
+                "reclaimed {} ({lamports} lamports)",
+                amount(&json!(lamports.to_string()), 9, "SOL")?
+            ),
+            None => "reclaimed amount unavailable from balance metadata".into(),
+        };
         result.field(
             "Executed token account closure",
-            format!("{program}; {location}; closed account {account}; rent destination {destination}; refund amount unavailable from instruction"),
+            format!(
+                "{program}; {location}; closed account {account}; refund destination {destination}; {refund_evidence}"
+            ),
         );
         return Ok(true);
     }
@@ -315,6 +364,7 @@ pub(super) fn append_solana_account_lifecycle(
             result,
             instruction,
             &format!("instruction {index}"),
+            transaction,
         )? {
             lifecycle += 1;
         }
@@ -337,6 +387,7 @@ pub(super) fn append_solana_account_lifecycle(
                     result,
                     instruction,
                     &format!("inner instruction {parent_index}:{inner_index}"),
+                    transaction,
                 )? {
                     lifecycle += 1;
                 }
@@ -636,11 +687,11 @@ async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) ->
         Some(_) => "Failed",
         None => "Execution status unavailable",
     };
-    let fee = if data["meta"]["fee"].is_null() {
-        None
-    } else {
-        Some(amount(&data["meta"]["fee"], 9, "SOL").map_err(|_| malformed_provider())?)
-    };
+    let fee_lamports = data["meta"]["fee"].as_u64();
+    let fee = fee_lamports
+        .map(|lamports| amount(&json!(lamports.to_string()), 9, "SOL"))
+        .transpose()
+        .map_err(|_| malformed_provider())?;
     let mut result = Lookup::new(Chain::Solana, kind, target, data.clone());
     result.field("Slot", slot);
     result.field("Status", status);
@@ -686,7 +737,14 @@ async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) ->
         ));
     }
     if let Some(fee) = fee {
-        result.field("Fee", fee);
+        result.field(
+            "Transaction fee",
+            format!("{fee} ({} lamports)", fee_lamports.unwrap_or_default()),
+        );
+        result.notices.push(
+            "The transaction fee is a network charge paid by the fee payer; it is separate from transfer instructions and account lifecycle funding."
+                .into(),
+        );
     }
     if let Some(key) = data
         .pointer("/transaction/message/accountKeys/0")

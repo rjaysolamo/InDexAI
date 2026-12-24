@@ -212,6 +212,125 @@ fn append_solana_native_instruction(
     Ok(true)
 }
 
+fn append_solana_lifecycle_instruction(
+    result: &mut Lookup,
+    instruction: &Value,
+    location: &str,
+) -> Result<bool> {
+    let program = instruction.get("program").and_then(Value::as_str);
+    let Some(parsed) = instruction.get("parsed") else {
+        return Ok(false);
+    };
+    let instruction_type = parsed.get("type").and_then(Value::as_str);
+    let info = parsed.get("info").filter(|value| value.is_object());
+
+    if program == Some("system")
+        && ["createAccount", "createAccountWithSeed"].contains(&instruction_type.unwrap_or(""))
+    {
+        let info = info.ok_or_else(bad_provider)?;
+        let source = info
+            .get("source")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
+        let account = info
+            .get("newAccount")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
+        let lamports = info
+            .get("lamports")
+            .and_then(Value::as_u64)
+            .ok_or_else(bad_provider)?;
+        result.field(
+            "Executed SOL account creation funding",
+            format!(
+                "{location}; source {source}; new account {account}; funded with {}",
+                amount(&json!(lamports.to_string()), 9, "SOL")?
+            ),
+        );
+        return Ok(true);
+    }
+
+    if program.is_some_and(|name| ["spl-token", "spl-token-2022"].contains(&name))
+        && instruction_type == Some("closeAccount")
+    {
+        let program = program.ok_or_else(bad_provider)?;
+        let info = info.ok_or_else(bad_provider)?;
+        let account = info
+            .get("account")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
+        let destination = info
+            .get("destination")
+            .and_then(Value::as_str)
+            .ok_or_else(bad_provider)?;
+        result.field(
+            "Executed token account closure",
+            format!("{program}; {location}; closed account {account}; rent destination {destination}; refund amount unavailable from instruction"),
+        );
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+pub(super) fn append_solana_account_lifecycle(
+    result: &mut Lookup,
+    transaction: &Value,
+) -> Result<()> {
+    let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
+        return Ok(());
+    };
+    if !meta.get("err").is_some_and(Value::is_null) {
+        return Ok(());
+    }
+    let Some(instructions) = transaction
+        .get("transaction")
+        .and_then(|value| value.get("message"))
+        .and_then(|value| value.get("instructions"))
+    else {
+        return Ok(());
+    };
+    let mut lifecycle = 0;
+    for (index, instruction) in rows(instructions)?.iter().enumerate() {
+        if append_solana_lifecycle_instruction(
+            result,
+            instruction,
+            &format!("instruction {index}"),
+        )? {
+            lifecycle += 1;
+        }
+    }
+    if let Some(groups) = meta
+        .get("innerInstructions")
+        .filter(|value| !value.is_null())
+    {
+        for group in rows(groups)? {
+            let parent_index = group
+                .get("index")
+                .and_then(Value::as_u64)
+                .ok_or_else(bad_provider)?;
+            for (inner_index, instruction) in
+                rows(group.get("instructions").ok_or_else(bad_provider)?)?
+                    .iter()
+                    .enumerate()
+            {
+                if append_solana_lifecycle_instruction(
+                    result,
+                    instruction,
+                    &format!("inner instruction {parent_index}:{inner_index}"),
+                )? {
+                    lifecycle += 1;
+                }
+            }
+        }
+    }
+    if lifecycle > 0 {
+        result.notices.push(
+            "Account creation funding and token-account closure are classified separately from transfers. Closure refund amounts require balance-delta evidence and are not inferred from the instruction alone.".into(),
+        );
+    }
+    Ok(())
+}
+
 pub(super) fn append_solana_native_transfers(
     result: &mut Lookup,
     transaction: &Value,
@@ -451,6 +570,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     {
         result.field("Fee payer", key);
     }
+    append_solana_account_lifecycle(&mut result, &data)?;
     append_solana_native_transfers(&mut result, &data)?;
     append_solana_token_balance_changes(&mut result, &data)?;
     append_solana_token_transfers(&mut result, &data)?;

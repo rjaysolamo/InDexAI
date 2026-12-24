@@ -76,6 +76,36 @@ pub async fn record(
     Ok(())
 }
 
+pub async fn record_retry_failure(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+    provider: &str,
+    http_status: StatusCode,
+    malformed: bool,
+) -> Result<(), sqlx::Error> {
+    let (status, retryable) = classify(http_status, malformed);
+    sqlx::query(
+        "UPDATE solana_metadata_gaps SET status = $4, \
+         retryable = $5 AND attempts + 1 < $7, attempts = attempts + 1, \
+         last_seen_at = NOW(), last_http_status = $6, \
+         next_retry_at = CASE WHEN $5 AND attempts + 1 < $7 THEN \
+         NOW() + make_interval(secs => LEAST(3600, 60 * \
+         power(2, LEAST(attempts, 5))::int)) ELSE NULL END \
+         WHERE cluster = $1 AND signature = $2 AND provider = $3 AND resolved_at IS NULL",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .bind(provider)
+    .bind(status)
+    .bind(retryable)
+    .bind(http_status.as_u16() as i16)
+    .bind(MAX_ATTEMPTS)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn resolve(pool: &PgPool, cluster: &str, signature: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE solana_metadata_gaps SET resolved_at = NOW(), next_retry_at = NULL, \
@@ -301,7 +331,7 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        record(
+        record_retry_failure(
             &pool,
             "devnet",
             &signature,

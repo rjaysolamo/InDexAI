@@ -132,6 +132,18 @@ pub struct RelatedTransaction {
     status: String,
     position: String,
 }
+#[derive(Debug, Serialize)]
+pub struct SolanaObservationSummary {
+    cluster: String,
+    signature: String,
+    slot: i64,
+    blockhash: String,
+    provider: String,
+    commitment: String,
+    status: String,
+    revision: i64,
+}
+
 #[derive(Serialize)]
 pub struct Lookup {
     chain: &'static str,
@@ -140,6 +152,8 @@ pub struct Lookup {
     fields: Vec<Field>,
     transactions: Vec<RelatedTransaction>,
     notices: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    solana_observation: Option<SolanaObservationSummary>,
     // Keep raw integer amounts exact across the JavaScript JSON boundary.
     public_data: String,
 }
@@ -152,6 +166,7 @@ impl Lookup {
             fields: vec![],
             transactions: vec![],
             notices: vec![chain.notice().into()],
+            solana_observation: None,
             public_data: serde_json::to_string_pretty(&data).unwrap_or_default(),
         }
     }
@@ -235,10 +250,43 @@ async fn lookup(
                 revision: 1,
             };
             match crate::indexer::solana_observations::replace_fork(pool, &record).await {
-                Ok(changed) => result.field(
-                    "Persisted finalized observation",
-                    if changed { "Recorded or reconciled" } else { "Already current" },
-                ),
+                Ok(changed) => {
+                    result.field(
+                        "Persisted finalized observation",
+                        if changed { "Recorded or reconciled" } else { "Already current" },
+                    );
+                    match sqlx::query_as::<_, (i64, String, String, String, String, i64)>(
+                        concat!(
+                            "SELECT slot, blockhash, provider, commitment, status, revision ",
+                            "FROM solana_observations WHERE cluster = $1 AND signature = $2 ",
+                            "ORDER BY (status = 'canonical') DESC, observed_at DESC LIMIT 1"
+                        ),
+                    )
+                    .bind(&state.solana_cluster)
+                    .bind(&target)
+                    .fetch_optional(pool)
+                    .await
+                    {
+                        Ok(Some((slot, blockhash, provider, commitment, status, revision))) => {
+                            result.solana_observation = Some(SolanaObservationSummary {
+                                cluster: state.solana_cluster.clone(),
+                                signature: target.clone(),
+                                slot,
+                                blockhash,
+                                provider,
+                                commitment,
+                                status,
+                                revision,
+                            });
+                        }
+                        Ok(None) => result.notices.push(
+                            "The provider-confirmed observation was reconciled, but no persisted observation was returned.".into(),
+                        ),
+                        Err(_) => result.notices.push(
+                            "The provider-confirmed observation was reconciled, but its persisted finality details could not be read.".into(),
+                        ),
+                    }
+                }
                 Err(_) => result.notices.push(
                     "The finalized transaction was returned, but its observation could not be persisted or reconciled.".into(),
                 ),

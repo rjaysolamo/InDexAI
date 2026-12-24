@@ -210,13 +210,11 @@ mod tests {
         assert!(resolved.resolved_at.is_some());
         assert!(resolved.next_retry_at.is_none());
 
-        sqlx::query(
-            "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1",
-        )
-        .bind(&signature)
+        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
+            .bind(&signature)
         .execute(&pool)
-        .await
-        .unwrap();
+            .await
+            .unwrap();
 
         sqlx::query("SELECT pg_advisory_unlock(712345678901)")
             .execute(&pool)

@@ -89,7 +89,7 @@ export default function ChainConnections() {
             </p>
             <p>{chain.notice}</p>
             {chain.chain === "solana" && (
-              <div className="mt-4 border-t border-[var(--border)] pt-4">
+              <div className="mt-4 border-t pt-4">
                 <h3 className="font-semibold">Indexing coverage</h3>
                 {coverageError && (
                   <p className="field-error" role="alert">
@@ -120,6 +120,15 @@ export default function ChainConnections() {
                       Pagination checkpoint:{" "}
                       {coverage.pagination_checkpoint ?? "Not tracked"}
                     </p>
+                    {coverage.gaps.length > 0 && (
+                      <ul className="list-disc space-y-1 pl-5 text-sm">
+                        {coverage.gaps.map((gap) => (
+                          <li key={`${gap.status}-${gap.resolved}`}>
+                            {gap.status} {gap.resolved ? "resolved" : "unresolved"}: {gap.count}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <ul className="list-disc space-y-1 pl-5 text-sm muted">
                       {coverage.limitations.map((limitation) => (
                         <li key={limitation}>{limitation}</li>

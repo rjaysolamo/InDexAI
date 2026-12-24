@@ -60,14 +60,13 @@ fn history_error(result: &mut Lookup) {
 
 const SOLANA_SIGNATURE_PAGE_SIZE: u64 = 1000;
 
-#[derive(Debug)]
 pub(super) struct SolanaSignaturePage {
     pub(super) transactions: Vec<RelatedTransaction>,
     pub(super) next_cursor: Option<String>,
     pub(super) has_more: bool,
 }
 
-fn parse_solana_signature_page(value: &Value) -> Result<SolanaSignaturePage> {
+pub(super) fn parse_solana_signature_page(value: &Value) -> Result<SolanaSignaturePage> {
     let items = rows(value)?;
     if items.len() > SOLANA_SIGNATURE_PAGE_SIZE as usize {
         return Err(malformed_provider());
@@ -78,7 +77,7 @@ fn parse_solana_signature_page(value: &Value) -> Result<SolanaSignaturePage> {
         let signature = item
             .get("signature")
             .and_then(Value::as_str)
-            .filter(|signature| base58_size(signature, 64))
+            .filter(|signature| super::base58_size(signature, 64))
             .ok_or_else(malformed_provider)?;
         let slot = item
             .get("slot")
@@ -118,9 +117,9 @@ pub async fn get_solana_signature_page(
     before: Option<&str>,
     limit: u64,
 ) -> Result<SolanaSignaturePage> {
-    if !base58_size(address, 32)
+    if !super::base58_size(address, 32)
         || !(1..=SOLANA_SIGNATURE_PAGE_SIZE).contains(&limit)
-        || before.is_some_and(|cursor| !base58_size(cursor, 64))
+        || before.is_some_and(|cursor| !super::base58_size(cursor, 64))
     {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,

@@ -96,12 +96,7 @@ pub async fn get(
         ),
     >(
         "SELECT cluster, signature, provider, status, retryable, attempts, \\
-         to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"'), \\
-         to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"'), \\
-         CASE WHEN next_retry_at IS NULL THEN NULL ELSE \\
-         to_char(next_retry_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"') END, \\
-         CASE WHEN resolved_at IS NULL THEN NULL ELSE \\
-         to_char(resolved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"') END, \\
+         first_seen_at::text, last_seen_at::text, next_retry_at::text, resolved_at::text, \\
          last_http_status FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
     )
     .bind(cluster)

@@ -15,6 +15,11 @@ pub async fn initialize(config: &Config) -> Result<PgPool> {
     sqlx::raw_sql(include_str!("../migrations/0002_solana_metadata_gaps.sql"))
         .execute(&pool)
         .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/0003_solana_malformed_metadata_gaps.sql"
+    ))
+    .execute(&pool)
+    .await?;
 
     println!("Database connection successful.");
 

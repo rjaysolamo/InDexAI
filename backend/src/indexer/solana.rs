@@ -380,6 +380,11 @@ mod tests {
     }
 
     #[test]
+    fn missing_network_identity_is_rejected() {
+        assert!(parse_token_transfers(&transaction(), " ").is_err());
+    }
+
+    #[test]
     fn failed_transactions_do_not_produce_transfer_evidence() {
         let mut value = transaction();
         value["meta"]["err"] = serde_json::json!({"InstructionError": [0, "Failed"]});

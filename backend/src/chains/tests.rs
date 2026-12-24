@@ -1329,6 +1329,7 @@ async fn solana_transaction_reports_fee_separately_from_transfer_evidence() {
                     "postTokenBalances": []
                 },
                 "transaction": {
+                    "signatures": ["1111111111111111111111111111111111111111111111111111111111111111"],
                     "message": {
                         "accountKeys": ["FeePayer"],
                         "instructions": []

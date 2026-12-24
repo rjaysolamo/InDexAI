@@ -650,6 +650,11 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     }
     let mut missing_metadata = Vec::new();
     if !data
+        .pointer("/transaction/message")
+        .is_some_and(Value::is_object)
+    {
+        missing_metadata.push("transaction message");
+    } else if !data
         .pointer("/transaction/message/instructions")
         .is_some_and(Value::is_array)
     {

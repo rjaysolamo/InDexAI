@@ -146,4 +146,109 @@ mod tests {
             assert!(validate_cluster(cluster).is_err());
         }
     }
+
+    #[tokio::test]
+    async fn report_counts_sparse_observations_and_gaps_without_claiming_completeness() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url)
+            .await
+            .unwrap();
+        let mut connection = pool.acquire().await.unwrap();
+        sqlx::query("SELECT pg_advisory_lock(712345678901)")
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+
+        for migration in [
+            include_str!("../../migrations/0001_solana_observations.sql"),
+            include_str!("../../migrations/0002_solana_metadata_gaps.sql"),
+            include_str!("../../migrations/0003_solana_malformed_metadata_gaps.sql"),
+            include_str!("../../migrations/0004_solana_recovered_metadata.sql"),
+        ] {
+            sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+        }
+
+        let suffix = std::process::id().to_string();
+        for (signature, slot, status) in [
+            (format!("coverage-a-{suffix}"), 100_i64, "canonical"),
+            (format!("coverage-b-{suffix}"), 110_i64, "canonical"),
+            (format!("coverage-c-{suffix}"), 105_i64, "orphaned"),
+        ] {
+            sqlx::query(
+                "INSERT INTO solana_observations
+                 (cluster, signature, slot, blockhash, provider, commitment, status,
+                  finalized_at, orphaned_at)
+                 VALUES ('devnet', $1, $2, $3, 'rpc.example.test', 'finalized', $4,
+                         NOW(), CASE WHEN $4 = 'orphaned' THEN NOW() ELSE NULL END)",
+            )
+            .bind(signature)
+            .bind(slot)
+            .bind(format!("block-{slot}-{suffix}"))
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let unresolved_signature = format!("coverage-gap-open-{suffix}");
+        let resolved_signature = format!("coverage-gap-closed-{suffix}");
+        sqlx::query(
+            "INSERT INTO solana_metadata_gaps
+             (cluster, signature, provider, status, retryable, last_http_status)
+             VALUES ('devnet', $1, 'rpc.example.test', 'missing', TRUE, 404)",
+        )
+        .bind(&unresolved_signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO solana_metadata_gaps
+             (cluster, signature, provider, status, retryable, last_http_status, resolved_at)
+             VALUES ('devnet', $1, 'rpc.example.test', 'pruned', FALSE, 410, NOW())",
+        )
+        .bind(&resolved_signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let report = report(&pool, "devnet", "rpc.example.test", true)
+            .await
+            .unwrap();
+        assert_eq!(report.finalized_observations, 2);
+        assert_eq!(report.canonical_observations, 2);
+        assert_eq!(report.orphaned_observations, 1);
+        assert_eq!(
+            report.observed_slot_range,
+            Some(SlotRange {
+                earliest: 100,
+                latest: 110
+            })
+        );
+        assert_eq!(report.unresolved_metadata_gaps, 1);
+        assert_eq!(report.resolved_metadata_gaps, 1);
+        assert_eq!(report.completeness, "partial");
+        assert!(!report.history_complete);
+        assert!(report.pagination_checkpoint.is_none());
+
+        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature LIKE $1")
+            .bind(format!("coverage-%-{suffix}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM solana_observations WHERE cluster = 'devnet' AND signature LIKE $1")
+            .bind(format!("coverage-%-{suffix}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("SELECT pg_advisory_unlock(712345678901)")
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+        pool.close().await;
+    }
+
 }

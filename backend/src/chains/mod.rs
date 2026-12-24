@@ -104,6 +104,80 @@ impl Connections {
         self.pool = Some(pool);
         self
     }
+
+    pub async fn run_metadata_gap_worker(self) {
+        let Some(pool) = self.pool.clone() else {
+            return;
+        };
+        let provider = self.provider(Chain::Solana).clone();
+        let cluster = self.solana_cluster;
+        if provider.url.is_none() {
+            eprintln!("Solana metadata retry worker is disabled: no provider configured.");
+            return;
+        }
+        let provider_name = provider.source();
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+
+        loop {
+            interval.tick().await;
+            let gaps = match crate::indexer::solana_metadata_gaps::claim_due(
+                &pool,
+                &cluster,
+                &provider_name,
+                10,
+            )
+            .await
+            {
+                Ok(gaps) => gaps,
+                Err(error) => {
+                    eprintln!("Unable to claim Solana metadata gaps: {error}");
+                    continue;
+                }
+            };
+
+            for gap in gaps {
+                match adapters::lookup(Chain::Solana, "transaction", &gap.signature, &provider)
+                    .await
+                {
+                    Ok(result) => {
+                        if let Err(error) =
+                            crate::indexer::solana_metadata_gaps::resolve_with_metadata(
+                                &pool,
+                                &gap.cluster,
+                                &gap.signature,
+                                &result.public_data,
+                            )
+                            .await
+                        {
+                            eprintln!(
+                                "Unable to persist recovered Solana metadata for {}: {error}",
+                                gap.signature
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        if let Err(persist_error) =
+                            crate::indexer::solana_metadata_gaps::record_retry_failure(
+                                &pool,
+                                &gap.cluster,
+                                &gap.signature,
+                                &provider_name,
+                                error.0,
+                                error.1 == MALFORMED_PROVIDER_MESSAGE,
+                            )
+                            .await
+                        {
+                            eprintln!(
+                                "Unable to update Solana metadata gap {} after attempt {}: {persist_error}",
+                                gap.signature, gap.attempts
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn provider(&self, chain: Chain) -> &Provider {
         &self
             .providers
@@ -260,10 +334,11 @@ async fn lookup(
                 && kind == "transaction"
                 && let Some(pool) = &state.pool
             {
-                let _ = crate::indexer::solana_metadata_gaps::resolve(
+                let _ = crate::indexer::solana_metadata_gaps::resolve_with_metadata(
                     pool,
                     &state.solana_cluster,
                     &target,
+                    &result.public_data,
                 )
                 .await;
             }

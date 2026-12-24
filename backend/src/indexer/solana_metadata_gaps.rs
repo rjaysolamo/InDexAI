@@ -2,6 +2,16 @@ use axum::http::StatusCode;
 use serde::Serialize;
 use sqlx::PgPool;
 
+const MAX_ATTEMPTS: i32 = 8;
+const CLAIM_LEASE_SECONDS: i32 = 600;
+
+#[derive(Debug)]
+pub struct DueSolanaMetadataGap {
+    pub cluster: String,
+    pub signature: String,
+    pub attempts: i32,
+}
+
 #[derive(Debug, Serialize)]
 pub struct SolanaMetadataGap {
     pub cluster: String,
@@ -15,6 +25,7 @@ pub struct SolanaMetadataGap {
     pub next_retry_at: Option<String>,
     pub resolved_at: Option<String>,
     pub last_http_status: i16,
+    pub recovered_metadata: Option<serde_json::Value>,
 }
 
 fn classify(status: StatusCode, malformed: bool) -> (&'static str, bool) {
@@ -45,9 +56,11 @@ pub async fn record(
          CASE WHEN $5 THEN NOW() + INTERVAL '1 minute' ELSE NULL END) \
          ON CONFLICT (cluster, signature) DO UPDATE SET \
          provider = EXCLUDED.provider, status = EXCLUDED.status, \
-         retryable = EXCLUDED.retryable, attempts = solana_metadata_gaps.attempts + 1, \
-         last_seen_at = NOW(), last_http_status = EXCLUDED.last_http_status, \
-         resolved_at = NULL, next_retry_at = CASE WHEN EXCLUDED.retryable THEN \
+         retryable = EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < $7, \
+         attempts = solana_metadata_gaps.attempts + 1, last_seen_at = NOW(), \
+         last_http_status = EXCLUDED.last_http_status, resolved_at = NULL, \
+         recovered_metadata = NULL, next_retry_at = CASE \
+         WHEN EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < $7 THEN \
          NOW() + make_interval(secs => LEAST(3600, 60 * \
          power(2, LEAST(solana_metadata_gaps.attempts, 5))::int)) ELSE NULL END",
     )
@@ -57,6 +70,37 @@ pub async fn record(
     .bind(status)
     .bind(retryable)
     .bind(http_status.as_u16() as i16)
+    .bind(MAX_ATTEMPTS)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn record_retry_failure(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+    provider: &str,
+    http_status: StatusCode,
+    malformed: bool,
+) -> Result<(), sqlx::Error> {
+    let (status, retryable) = classify(http_status, malformed);
+    sqlx::query(
+        "UPDATE solana_metadata_gaps SET status = $4, \
+         retryable = $5 AND attempts + 1 < $7, attempts = attempts + 1, \
+         last_seen_at = NOW(), last_http_status = $6, \
+         next_retry_at = CASE WHEN $5 AND attempts + 1 < $7 THEN \
+         NOW() + make_interval(secs => LEAST(3600, 60 * \
+         power(2, LEAST(attempts, 5))::int)) ELSE NULL END \
+         WHERE cluster = $1 AND signature = $2 AND provider = $3 AND resolved_at IS NULL",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .bind(provider)
+    .bind(status)
+    .bind(retryable)
+    .bind(http_status.as_u16() as i16)
+    .bind(MAX_ATTEMPTS)
     .execute(pool)
     .await?;
     Ok(())
@@ -72,6 +116,58 @@ pub async fn resolve(pool: &PgPool, cluster: &str, signature: &str) -> Result<()
     .execute(pool)
     .await?;
     Ok(())
+}
+
+pub async fn resolve_with_metadata(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+    metadata: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE solana_metadata_gaps SET resolved_at = NOW(), next_retry_at = NULL, \
+         recovered_metadata = $3::jsonb, last_seen_at = NOW() \
+         WHERE cluster = $1 AND signature = $2 AND resolved_at IS NULL",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .bind(metadata)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn claim_due(
+    pool: &PgPool,
+    cluster: &str,
+    provider: &str,
+    limit: i64,
+) -> Result<Vec<DueSolanaMetadataGap>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (String, String, i32)>(
+        "WITH due AS (SELECT cluster, signature FROM solana_metadata_gaps \
+         WHERE cluster = $1 AND provider = $2 AND retryable \
+           AND resolved_at IS NULL AND next_retry_at <= NOW() AND attempts < $4 \
+         ORDER BY next_retry_at LIMIT $3 FOR UPDATE SKIP LOCKED) \
+         UPDATE solana_metadata_gaps AS gaps \
+         SET next_retry_at = NOW() + make_interval(secs => $5::double precision) \
+         FROM due WHERE gaps.cluster = due.cluster AND gaps.signature = due.signature \
+         RETURNING gaps.cluster, gaps.signature, gaps.attempts",
+    )
+    .bind(cluster)
+    .bind(provider)
+    .bind(limit)
+    .bind(MAX_ATTEMPTS)
+    .bind(CLAIM_LEASE_SECONDS)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(cluster, signature, attempts)| DueSolanaMetadataGap {
+            cluster,
+            signature,
+            attempts,
+        })
+        .collect())
 }
 
 pub async fn get(
@@ -93,11 +189,13 @@ pub async fn get(
             Option<String>,
             Option<String>,
             i16,
+            Option<serde_json::Value>,
         ),
     >(
         "SELECT cluster, signature, provider, status, retryable, attempts,
          first_seen_at::text, last_seen_at::text, next_retry_at::text, resolved_at::text,
-         last_http_status FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
+         last_http_status, recovered_metadata
+         FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
     )
     .bind(cluster)
     .bind(signature)
@@ -117,6 +215,7 @@ pub async fn get(
             next_retry_at,
             resolved_at,
             last_http_status,
+            recovered_metadata,
         )| SolanaMetadataGap {
             cluster,
             signature,
@@ -129,6 +228,7 @@ pub async fn get(
             next_retry_at,
             resolved_at,
             last_http_status,
+            recovered_metadata,
         },
     ))
 }
@@ -161,13 +261,14 @@ mod tests {
             return;
         };
         let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(2)
             .connect(&database_url)
             .await
             .unwrap();
 
+        let mut lock = pool.acquire().await.unwrap();
         sqlx::query("SELECT pg_advisory_lock(712345678901)")
-            .execute(&pool)
+            .execute(&mut *lock)
             .await
             .unwrap();
 
@@ -185,6 +286,12 @@ mod tests {
         .unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/0003_solana_malformed_metadata_gaps.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0004_solana_recovered_metadata.sql"
         ))
         .execute(&pool)
         .await
@@ -207,7 +314,27 @@ mod tests {
         assert_eq!(first.attempts, 1);
         assert!(first.next_retry_at.is_some());
 
-        record(
+        sqlx::query(
+            "UPDATE solana_metadata_gaps SET next_retry_at = NOW() \
+             WHERE cluster = 'devnet' AND signature = $1",
+        )
+        .bind(&signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let claimed = claim_due(&pool, "devnet", "rpc.example.test", 10)
+            .await
+            .unwrap();
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].signature, signature);
+        assert!(
+            claim_due(&pool, "devnet", "rpc.example.test", 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        record_retry_failure(
             &pool,
             "devnet",
             &signature,
@@ -236,10 +363,33 @@ mod tests {
         assert!(!malformed.retryable);
         assert!(malformed.next_retry_at.is_none());
 
-        resolve(&pool, "devnet", &signature).await.unwrap();
+        resolve_with_metadata(&pool, "devnet", &signature, r#"{"slot":42}"#)
+            .await
+            .unwrap();
         let resolved = get(&pool, "devnet", &signature).await.unwrap().unwrap();
         assert!(resolved.resolved_at.is_some());
         assert!(resolved.next_retry_at.is_none());
+        assert_eq!(
+            resolved.recovered_metadata,
+            Some(serde_json::json!({ "slot": 42 }))
+        );
+
+        record_retry_failure(
+            &pool,
+            "devnet",
+            &signature,
+            "rpc.example.test",
+            StatusCode::BAD_GATEWAY,
+            false,
+        )
+        .await
+        .unwrap();
+        let still_resolved = get(&pool, "devnet", &signature).await.unwrap().unwrap();
+        assert!(still_resolved.resolved_at.is_some());
+        assert_eq!(
+            still_resolved.recovered_metadata,
+            Some(serde_json::json!({ "slot": 42 }))
+        );
 
         sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
             .bind(&signature)
@@ -248,7 +398,7 @@ mod tests {
             .unwrap();
 
         sqlx::query("SELECT pg_advisory_unlock(712345678901)")
-            .execute(&pool)
+            .execute(&mut *lock)
             .await
             .unwrap();
         pool.close().await;

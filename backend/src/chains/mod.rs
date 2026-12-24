@@ -262,6 +262,7 @@ pub fn router(connections: Connections) -> Router {
     Router::new()
         .route("/api/v1/chains", get(list))
         .route("/api/v1/chains/{chain}/status", get(status))
+        .route("/api/v1/chains/{chain}/coverage", get(coverage))
         .route(
             "/api/v1/chains/{chain}/metadata-gaps/{signature}",
             get(metadata_gap),
@@ -292,6 +293,35 @@ async fn status(
         serde_json::json!({ "chain": chain.slug(), "status": "connected", "position": position }),
     ))
 }
+async fn coverage(
+    State(state): State<Connections>,
+    Path(chain): Path<String>,
+) -> Result<Json<crate::indexer::solana_coverage::SolanaCoverageReport>> {
+    let chain = Chain::parse(&chain)?;
+    if chain != Chain::Solana {
+        return Err(ApiError(
+            StatusCode::NOT_IMPLEMENTED,
+            "Coverage reporting is currently available for Solana only.".into(),
+        ));
+    }
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Coverage persistence is unavailable.".into(),
+        )
+    })?;
+    let provider = state.provider(chain);
+    let report = crate::indexer::solana_coverage::report(
+        pool,
+        &state.solana_cluster,
+        &provider.source(),
+        provider.url.is_some(),
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+    Ok(Json(report))
+}
+
 async fn metadata_gap(
     State(state): State<Connections>,
     Path((chain, signature)): Path<(String, String)>,

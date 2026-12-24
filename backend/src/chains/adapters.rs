@@ -517,9 +517,6 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
         let mut result = Lookup::new(Chain::Solana, kind, target, data);
         result.field("Finalized native balance", balance);
         result.field("Requested commitment", COMMITMENT);
-        result.notices.push(
-            "The requested commitment describes the provider query; fork canonicality is not independently verified by this lookup.".into(),
-        );
 
         match p
             .rpc(

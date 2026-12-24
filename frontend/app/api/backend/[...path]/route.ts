@@ -18,7 +18,7 @@ export async function GET(
       path[2] === "chains" &&
       isChain(chain) &&
       path[3] !== "ethereum" &&
-      ((path.length === 5 && path[4] === "status") ||
+      ((path.length === 5 && (path[4] === "status" || path[4] === "coverage")) ||
         (path.length === 6 &&
           (path[4] === "address" || path[4] === "transaction") &&
           validIdentifier(chain, path[4], path[5]))));

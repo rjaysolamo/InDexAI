@@ -173,21 +173,23 @@ mod tests {
         }
 
         let suffix = std::process::id().to_string();
-        for (signature, slot, status) in [
-            (format!("coverage-a-{suffix}"), 100_i64, "canonical"),
-            (format!("coverage-b-{suffix}"), 110_i64, "canonical"),
-            (format!("coverage-c-{suffix}"), 105_i64, "orphaned"),
+        for (signature, slot, commitment, status) in [
+            (format!("coverage-a-{suffix}"), 100_i64, "finalized", "canonical"),
+            (format!("coverage-b-{suffix}"), 110_i64, "finalized", "canonical"),
+            (format!("coverage-c-{suffix}"), 105_i64, "confirmed", "orphaned"),
         ] {
             sqlx::query(
                 "INSERT INTO solana_observations
                  (cluster, signature, slot, blockhash, provider, commitment, status,
                   finalized_at, orphaned_at)
-                 VALUES ('devnet', $1, $2, $3, 'rpc.example.test', 'finalized', $4,
-                         NOW(), CASE WHEN $4 = 'orphaned' THEN NOW() ELSE NULL END)",
+                 VALUES ('devnet', $1, $2, $3, 'rpc.example.test', $4, $5,
+                         CASE WHEN $4 = 'finalized' THEN NOW() ELSE NULL END,
+                         CASE WHEN $5 = 'orphaned' THEN NOW() ELSE NULL END)",
             )
             .bind(signature)
             .bind(slot)
             .bind(format!("block-{slot}-{suffix}"))
+            .bind(commitment)
             .bind(status)
             .execute(&pool)
             .await

@@ -273,6 +273,8 @@ async fn invalid_identifiers_are_rejected_before_any_provider_request() {
     let (p, state, task) = mock(false).await;
     let connections = Connections {
         providers: Chain::ALL.into_iter().map(|c| (c, p.clone())).collect(),
+        pool: None,
+        solana_cluster: "mainnet-beta".into(),
     };
     let response = lookup(
         State(connections.clone()),

@@ -80,6 +80,24 @@ impl Provider {
         let status = response.status();
         let body: Value = response.json().await.map_err(|_| bad_provider())?;
         if !body["error"].is_null() {
+            if method == "getTransaction" {
+                match body["error"]["code"].as_i64() {
+                    Some(-32001 | -32011) => {
+                        return Err(ApiError(
+                            StatusCode::GONE,
+                            "Transaction history is unavailable from this provider; the transaction may be pruned or outside its retention window.".into(),
+                        ));
+                    }
+                    Some(-32015) => {
+                        return Err(ApiError(
+                            StatusCode::NOT_IMPLEMENTED,
+                            "The configured Solana provider cannot decode this transaction version.".into(),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+
             if [
                 "validateaddress",
                 "z_validateaddress",

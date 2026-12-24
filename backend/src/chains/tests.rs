@@ -12,6 +12,7 @@ struct Mock {
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     fail: bool,
     override_response: Option<(StatusCode, Value)>,
+    response_sequence: Arc<Mutex<Vec<(StatusCode, Value)>>>,
     authorizations: Arc<Mutex<Vec<Option<String>>>>,
 }
 async fn respond(State(state): State<Mock>, request: Request) -> axum::response::Response {
@@ -32,6 +33,17 @@ async fn respond(State(state): State<Mock>, request: Request) -> axum::response:
         .lock()
         .unwrap()
         .push((path.clone(), body.clone()));
+    let next_response = {
+        let mut responses = state.response_sequence.lock().unwrap();
+        if responses.is_empty() {
+            None
+        } else {
+            Some(responses.remove(0))
+        }
+    };
+    if let Some((status, value)) = next_response {
+        return (status, Json(value)).into_response();
+    }
     if let Some((status, value)) = state.override_response {
         return (status, Json(value)).into_response();
     }
@@ -142,7 +154,7 @@ async fn all_connections_and_transactions_use_expected_protocols() {
     }
     let calls = state.calls.lock().unwrap();
     assert!(calls.iter().any(|(_, v)| v["method"] == "getTransaction"
-        && v["params"][1]["maxSupportedTransactionVersion"] == 0));
+        && v["params"][1]["maxSupportedTransactionVersion"] == 1));
     assert!(calls.iter().any(|(path, v)| path == "/get_transactions"
         && v["decode_as_json"] == true
         && v["prune"] == true));
@@ -237,6 +249,94 @@ async fn missing_and_malformed_data_are_distinguished_from_empty_balances() {
             .unwrap();
         assert_eq!(error.0, expected);
         assert!(!error.1.contains("private detail"));
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn solana_transaction_retries_transient_provider_failures_and_supports_v1() {
+    let success = json!({"result": {
+        "slot": 123,
+        "meta": {"err": null, "fee": 5000},
+        "transaction": {"message": {"accountKeys": ["FeePayer"]}}
+    }});
+    let (provider, state, task) = start_mock(Mock {
+        response_sequence: Arc::new(Mutex::new(vec![
+            (
+                StatusCode::BAD_GATEWAY,
+                json!({"error": {"message": "temporary"}}),
+            ),
+            (StatusCode::OK, success),
+        ])),
+        ..Default::default()
+    })
+    .await;
+
+    let result = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+        .await
+        .unwrap();
+
+    assert!(result.fields.iter().any(|field| field.label == "Slot"));
+    let calls = state.calls.lock().unwrap();
+    let transaction_calls: Vec<_> = calls
+        .iter()
+        .filter(|(_, body)| body["method"] == "getTransaction")
+        .collect();
+    assert_eq!(transaction_calls.len(), 2);
+    assert!(
+        transaction_calls
+            .iter()
+            .all(|(_, body)| { body["params"][1]["maxSupportedTransactionVersion"] == 1 })
+    );
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn solana_missing_transaction_is_retried_before_returning_not_found() {
+    let (provider, state, task) = start_mock(Mock {
+        override_response: Some((StatusCode::OK, json!({"result": null}))),
+        ..Default::default()
+    })
+    .await;
+
+    let error = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+        .await
+        .err()
+        .unwrap();
+
+    assert_eq!(error.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        state.calls.lock().unwrap().len(),
+        3,
+        "missing metadata should receive the bounded retry count"
+    );
+    task.abort();
+}
+
+#[tokio::test]
+async fn solana_pruned_and_unsupported_transaction_responses_are_classified() {
+    for (code, expected) in [
+        (-32011, StatusCode::GONE),
+        (-32001, StatusCode::GONE),
+        (-32015, StatusCode::NOT_IMPLEMENTED),
+    ] {
+        let (provider, _, task) = start_mock(Mock {
+            override_response: Some((
+                StatusCode::OK,
+                json!({"error": {"code": code, "message": "provider detail"}}),
+            )),
+            ..Default::default()
+        })
+        .await;
+
+        let error = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(error.0, expected);
+        assert!(!error.1.contains("provider detail"));
         task.abort();
     }
 }

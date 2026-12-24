@@ -506,6 +506,38 @@ pub(super) fn append_solana_token_transfers(
     Ok(())
 }
 
+async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Value> {
+    const MAX_ATTEMPTS: u32 = 3;
+
+    for attempt in 0..MAX_ATTEMPTS {
+        let response = provider
+            .rpc(
+                "getTransaction",
+                json!([signature, {
+                    "encoding": "jsonParsed",
+                    "commitment": "finalized",
+                    "maxSupportedTransactionVersion": 1
+                }]),
+            )
+            .await;
+
+        match response {
+            Ok(value) if value.is_null() && attempt + 1 < MAX_ATTEMPTS => {
+                tokio::time::sleep(std::time::Duration::from_millis(100 * (attempt + 1) as u64))
+                    .await;
+            }
+            Ok(value) => return found(value),
+            Err(error) if error.0 == StatusCode::BAD_GATEWAY && attempt + 1 < MAX_ATTEMPTS => {
+                tokio::time::sleep(std::time::Duration::from_millis(100 * (attempt + 1) as u64))
+                    .await;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
+    Err(missing())
+}
+
 async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     const COMMITMENT: &str = "finalized";
 
@@ -548,17 +580,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
         return Ok(result);
     }
 
-    let data = found(
-        p.rpc(
-            "getTransaction",
-            json!([target, {
-                "encoding": "jsonParsed",
-                "commitment": COMMITMENT,
-                "maxSupportedTransactionVersion": 0
-            }]),
-        )
-        .await?,
-    )?;
+    let data = solana_transaction(target, p).await?;
     let slot = scalar(&data["slot"])?;
     let status = match data.get("meta").and_then(|meta| meta.get("err")) {
         Some(Value::Null) => "Success",

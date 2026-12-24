@@ -206,10 +206,9 @@ async fn lookup(
     }
     let mut result = adapters::lookup(chain, &kind, &target, state.provider(chain)).await?;
 
-    if chain == Chain::Solana && kind == "transaction" {
-        if let Some(pool) = &state.pool {
-            let transaction: Value =
-                serde_json::from_str(&result.public_data).unwrap_or(Value::Null);
+    if chain == Chain::Solana && kind == "transaction" && let Some(pool) = &state.pool {
+        let transaction: Value =
+            serde_json::from_str(&result.public_data).unwrap_or(Value::Null);
             let slot = transaction
                 .get("slot")
                 .and_then(Value::as_u64)
@@ -247,7 +246,6 @@ async fn lookup(
                     "The finalized transaction was returned, but the containing blockhash could not be verified; no canonical observation was persisted.".into(),
                 );
             }
-        }
     }
 
     Ok(Json(result))

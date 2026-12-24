@@ -61,6 +61,8 @@ Current development includes:
 * ERC-20 transfer indexing
 * ERC-20 `Transfer` event decoding
 * Dynamic ERC-20 token metadata lookup
+* Solana SPL Token and Token-2022 instruction decoding with exact raw amounts
+* Solana mint and decimal resolution from instruction and transaction token-balance evidence, with unresolved metadata disclosed
 * Token symbol detection
 * Token decimals detection
 * Human-readable token amounts

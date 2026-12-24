@@ -28,9 +28,6 @@ pub async fn status(chain: Chain, provider: &Provider) -> Result<String> {
     scalar(&value)
 }
 
-pub async fn lookup(chain: Chain, kind: &str, target: &str, provider: &Provider) -> Result<Lookup> {
-    lookup_with_cluster(chain, kind, target, provider, "mainnet-beta").await
-}
 
 pub(super) async fn lookup_with_cluster(
     chain: Chain,

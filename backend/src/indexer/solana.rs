@@ -124,6 +124,7 @@ fn resolve_token_balance_metadata(
     }
 
     let mut token_accounts = BTreeMap::new();
+    let mut mint_decimals = BTreeMap::new();
     for field in ["preTokenBalances", "postTokenBalances"] {
         let Some(value) = meta.get(field) else {
             continue;
@@ -146,11 +147,23 @@ fn resolve_token_balance_metadata(
                 .and_then(Value::as_str)
                 .filter(|mint| !mint.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("missing token balance mint"))?;
+            entry
+                .pointer("/uiTokenAmount/amount")
+                .and_then(Value::as_str)
+                .ok_or_else(|| anyhow::anyhow!("missing raw token balance amount"))?
+                .parse::<u64>()
+                .map_err(|_| anyhow::anyhow!("invalid raw token balance amount"))?;
             let decimals = entry
                 .pointer("/uiTokenAmount/decimals")
                 .and_then(Value::as_u64)
                 .and_then(|value| u8::try_from(value).ok())
                 .ok_or_else(|| anyhow::anyhow!("invalid token balance decimals"))?;
+            if mint_decimals
+                .insert(mint, decimals)
+                .is_some_and(|previous| previous != decimals)
+            {
+                anyhow::bail!("conflicting decimals for token mint");
+            }
             let metadata = TokenAccountMetadata {
                 mint: mint.to_owned(),
                 decimals,

@@ -1,0 +1,145 @@
+use axum::http::StatusCode;
+use serde::Serialize;
+use sqlx::PgPool;
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct SolanaMetadataGap {
+    pub cluster: String,
+    pub signature: String,
+    pub provider: String,
+    pub status: String,
+    pub retryable: bool,
+    pub attempts: i32,
+    pub first_seen_at: String,
+    pub last_seen_at: String,
+    pub next_retry_at: Option<String>,
+    pub resolved_at: Option<String>,
+    pub last_http_status: i16,
+}
+
+fn classify(status: StatusCode) -> (&'static str, bool) {
+    match status {
+        StatusCode::NOT_FOUND => ("missing", true),
+        StatusCode::GONE => ("pruned", false),
+        StatusCode::NOT_IMPLEMENTED => ("unsupported", false),
+        _ => ("provider_unavailable", true),
+    }
+}
+
+pub async fn record(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+    provider: &str,
+    http_status: StatusCode,
+) -> Result<(), sqlx::Error> {
+    let (status, retryable) = classify(http_status);
+    sqlx::query(
+        "INSERT INTO solana_metadata_gaps \
+         (cluster, signature, provider, status, retryable, last_http_status, next_retry_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, \
+         CASE WHEN $5 THEN NOW() + INTERVAL '1 minute' ELSE NULL END) \
+         ON CONFLICT (cluster, signature) DO UPDATE SET \
+         provider = EXCLUDED.provider, status = EXCLUDED.status, \
+         retryable = EXCLUDED.retryable, attempts = solana_metadata_gaps.attempts + 1, \
+         last_seen_at = NOW(), last_http_status = EXCLUDED.last_http_status, \
+         resolved_at = NULL, next_retry_at = CASE WHEN EXCLUDED.retryable THEN \
+         NOW() + make_interval(secs => LEAST(3600, 60 * \
+         power(2, LEAST(solana_metadata_gaps.attempts, 5))::int)) ELSE NULL END",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .bind(provider)
+    .bind(status)
+    .bind(retryable)
+    .bind(http_status.as_u16() as i16)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn resolve(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE solana_metadata_gaps SET resolved_at = NOW(), next_retry_at = NULL, \
+         last_seen_at = NOW() WHERE cluster = $1 AND signature = $2 AND resolved_at IS NULL",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn get(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+) -> Result<Option<SolanaMetadataGap>, sqlx::Error> {
+    sqlx::query_as::<_, SolanaMetadataGap>(
+        "SELECT cluster, signature, provider, status, retryable, attempts, \
+         to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS first_seen_at, \
+         to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_seen_at, \
+         CASE WHEN next_retry_at IS NULL THEN NULL ELSE \
+         to_char(next_retry_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END AS next_retry_at, \
+         CASE WHEN resolved_at IS NULL THEN NULL ELSE \
+         to_char(resolved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END AS resolved_at, \
+         last_http_status FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .fetch_optional(pool)
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_provider_gap_retry_policy() {
+        assert_eq!(classify(StatusCode::NOT_FOUND), ("missing", true));
+        assert_eq!(classify(StatusCode::GONE), ("pruned", false));
+        assert_eq!(classify(StatusCode::NOT_IMPLEMENTED), ("unsupported", false));
+        assert_eq!(classify(StatusCode::BAD_GATEWAY), ("provider_unavailable", true));
+    }
+
+    #[tokio::test]
+    async fn metadata_gap_state_is_persisted_retried_and_resolved() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = sqlx::PgPool::connect(&database_url).await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0001_solana_observations.sql"))
+            .execute(&pool).await.unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0002_solana_metadata_gaps.sql"))
+            .execute(&pool).await.unwrap();
+
+        let signature = format!("gap-test-{}", std::process::id());
+        record(&pool, "devnet", &signature, "rpc.example.test", StatusCode::NOT_FOUND)
+            .await.unwrap();
+        let first = get(&pool, "devnet", &signature).await.unwrap().unwrap();
+        assert_eq!(first.status, "missing");
+        assert!(first.retryable);
+        assert_eq!(first.attempts, 1);
+        assert!(first.next_retry_at.is_some());
+
+        record(&pool, "devnet", &signature, "rpc.example.test", StatusCode::BAD_GATEWAY)
+            .await.unwrap();
+        let retried = get(&pool, "devnet", &signature).await.unwrap().unwrap();
+        assert_eq!(retried.status, "provider_unavailable");
+        assert_eq!(retried.attempts, 2);
+
+        resolve(&pool, "devnet", &signature).await.unwrap();
+        let resolved = get(&pool, "devnet", &signature).await.unwrap().unwrap();
+        assert!(resolved.resolved_at.is_some());
+        assert!(resolved.next_retry_at.is_none());
+
+        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
+            .bind(&signature).execute(&pool).await.unwrap();
+        pool.close().await;
+    }
+}

@@ -55,8 +55,8 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
     )?;
 
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT blockhash, commitment, status FROM solana_observations \
+    let current = sqlx::query_as::<_, (i64, String, String, String)>(
+        "SELECT slot, blockhash, commitment, status FROM solana_observations \
          WHERE cluster = $1 AND signature = $2 AND (status = 'canonical' OR blockhash = $3) \
          ORDER BY (status = 'canonical') DESC LIMIT 1 FOR UPDATE",
     )
@@ -66,7 +66,10 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
     .fetch_optional(&mut *tx)
     .await?;
 
-    if let Some((blockhash, commitment, status)) = current {
+    if let Some((slot, blockhash, commitment, status)) = current {
+        if slot != observation.slot {
+            bail!("Solana observation slot conflicts with the stored blockhash");
+        }
         if blockhash != observation.blockhash {
             bail!("Solana fork conflict: use replace_fork to change the canonical blockhash");
         }
@@ -208,8 +211,8 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
         &observation.commitment,
     )?;
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT blockhash, commitment, status FROM solana_observations \
+    let current = sqlx::query_as::<_, (i64, String, String, String)>(
+        "SELECT slot, blockhash, commitment, status FROM solana_observations \
          WHERE cluster = $1 AND signature = $2 AND status = 'canonical' FOR UPDATE",
     )
     .bind(&observation.cluster)
@@ -217,8 +220,11 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
     .fetch_optional(&mut *tx)
     .await?;
 
-    if let Some((blockhash, commitment, _)) = current {
+    if let Some((slot, blockhash, commitment, _)) = current {
         if blockhash == observation.blockhash {
+            if slot != observation.slot {
+                bail!("Solana observation slot conflicts with the stored blockhash");
+            }
             if commitment_rank(&observation.commitment).unwrap_or(0)
                 <= commitment_rank(&commitment).unwrap_or(0)
             {

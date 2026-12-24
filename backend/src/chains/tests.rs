@@ -184,15 +184,17 @@ async fn public_address_balances_are_exact_and_private_data_is_not_invented() {
             assert!(result.fields.iter().any(|f| f.value == "-0.0000001 BTC"));
         }
     }
-    let zcash = adapters::lookup_with_cluster(Chain::Zcash, "address", "t1test", &p, "mainnet-beta")
-        .await
-        .unwrap();
+    let zcash =
+        adapters::lookup_with_cluster(Chain::Zcash, "address", "t1test", &p, "mainnet-beta")
+            .await
+            .unwrap();
     assert!(!zcash.public_data.contains("DO_NOT_EXPOSE"));
     assert!(!zcash.public_data.contains("ismine"));
     let count = state.calls.lock().unwrap().len();
-    let monero = adapters::lookup_with_cluster(Chain::Monero, "address", "4test", &p, "mainnet-beta")
-        .await
-        .unwrap();
+    let monero =
+        adapters::lookup_with_cluster(Chain::Monero, "address", "4test", &p, "mainnet-beta")
+            .await
+            .unwrap();
     assert_eq!(
         state.calls.lock().unwrap().len(),
         count,
@@ -243,10 +245,16 @@ async fn missing_and_malformed_data_are_distinguished_from_empty_balances() {
             ..Default::default()
         })
         .await;
-        let error = adapters::lookup_with_cluster(chain, "transaction", &"a".repeat(64), &p, "mainnet-beta")
-            .await
-            .err()
-            .unwrap();
+        let error = adapters::lookup_with_cluster(
+            chain,
+            "transaction",
+            &"a".repeat(64),
+            &p,
+            "mainnet-beta",
+        )
+        .await
+        .err()
+        .unwrap();
         assert_eq!(error.0, expected);
         assert!(!error.1.contains("private detail"));
         task.abort();
@@ -272,9 +280,15 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
     })
     .await;
 
-    let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-        .await
-        .unwrap();
+    let result = adapters::lookup_with_cluster(
+        Chain::Solana,
+        "transaction",
+        &"1".repeat(64),
+        &provider,
+        "mainnet-beta",
+    )
+    .await
+    .unwrap();
 
     assert!(result.fields.iter().any(|field| field.label == "Slot"));
     let calls = state.calls.lock().unwrap();
@@ -311,9 +325,15 @@ async fn solana_delayed_transaction_response_recovers_after_null_result() {
     })
     .await;
 
-    let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-        .await
-        .unwrap();
+    let result = adapters::lookup_with_cluster(
+        Chain::Solana,
+        "transaction",
+        &"1".repeat(64),
+        &provider,
+        "mainnet-beta",
+    )
+    .await
+    .unwrap();
 
     assert!(result.fields.iter().any(|field| field.label == "Slot"));
     assert_eq!(
@@ -339,9 +359,15 @@ async fn solana_partial_metadata_is_reported_without_inventing_zero_transfers() 
     })
     .await;
 
-    let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-        .await
-        .unwrap();
+    let result = adapters::lookup_with_cluster(
+        Chain::Solana,
+        "transaction",
+        &"1".repeat(64),
+        &provider,
+        "mainnet-beta",
+    )
+    .await
+    .unwrap();
 
     assert!(result.transactions.is_empty());
     assert!(result.notices.iter().any(|notice| {
@@ -368,10 +394,16 @@ async fn solana_malformed_provider_payloads_are_classified_without_retrying() {
         })
         .await;
 
-        let error = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
-            .err()
-            .unwrap();
+        let error = adapters::lookup_with_cluster(
+            Chain::Solana,
+            "transaction",
+            &"1".repeat(64),
+            &provider,
+            "mainnet-beta",
+        )
+        .await
+        .err()
+        .unwrap();
 
         assert_eq!(error.0, StatusCode::BAD_GATEWAY);
         assert_eq!(error.1, MALFORMED_PROVIDER_MESSAGE);
@@ -392,10 +424,16 @@ async fn solana_missing_transaction_is_retried_before_returning_not_found() {
     })
     .await;
 
-    let error = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-        .await
-        .err()
-        .unwrap();
+    let error = adapters::lookup_with_cluster(
+        Chain::Solana,
+        "transaction",
+        &"1".repeat(64),
+        &provider,
+        "mainnet-beta",
+    )
+    .await
+    .err()
+    .unwrap();
 
     assert_eq!(error.0, StatusCode::NOT_FOUND);
     assert_eq!(
@@ -422,10 +460,16 @@ async fn solana_pruned_and_unsupported_transaction_responses_are_classified() {
         })
         .await;
 
-        let error = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
-            .err()
-            .unwrap();
+        let error = adapters::lookup_with_cluster(
+            Chain::Solana,
+            "transaction",
+            &"1".repeat(64),
+            &provider,
+            "mainnet-beta",
+        )
+        .await
+        .err()
+        .unwrap();
 
         assert_eq!(error.0, expected);
         assert!(!error.1.contains("provider detail"));
@@ -441,9 +485,10 @@ async fn zcash_unified_validation_and_basic_auth_use_node_contract() {
         Some(("fixture-user".into(), "fixture-password".into())),
     );
     let target = format!("u1{}", "q".repeat(200));
-    let result = adapters::lookup_with_cluster(Chain::Zcash, "address", &target, &p, "mainnet-beta")
-        .await
-        .unwrap();
+    let result =
+        adapters::lookup_with_cluster(Chain::Zcash, "address", &target, &p, "mainnet-beta")
+            .await
+            .unwrap();
     assert!(result.public_data.contains("isvalid"));
     assert!(!result.public_data.contains("fixture-password"));
     assert!(
@@ -936,9 +981,15 @@ async fn solana_lookup_exposes_requested_finalized_commitment_separately_from_ex
     })
     .await;
 
-    let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-        .await
-        .unwrap();
+    let result = adapters::lookup_with_cluster(
+        Chain::Solana,
+        "transaction",
+        &"1".repeat(64),
+        &provider,
+        "mainnet-beta",
+    )
+    .await
+    .unwrap();
 
     assert!(
         result
@@ -1023,9 +1074,15 @@ async fn solana_missing_execution_metadata_is_not_reported_as_success() {
             ..Default::default()
         })
         .await;
-        let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
-            .unwrap();
+        let result = adapters::lookup_with_cluster(
+            Chain::Solana,
+            "transaction",
+            &"1".repeat(64),
+            &provider,
+            "mainnet-beta",
+        )
+        .await
+        .unwrap();
         assert!(
             result
                 .fields
@@ -1064,9 +1121,15 @@ async fn solana_transaction_reports_fee_payer_from_first_account_key() {
             ..Default::default()
         })
         .await;
-        let result = adapters::lookup_with_cluster(Chain::Solana, "transaction", &"1".repeat(64), &provider, "mainnet-beta")
-            .await
-            .unwrap();
+        let result = adapters::lookup_with_cluster(
+            Chain::Solana,
+            "transaction",
+            &"1".repeat(64),
+            &provider,
+            "mainnet-beta",
+        )
+        .await
+        .unwrap();
         assert!(
             result
                 .fields

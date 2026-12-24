@@ -1021,11 +1021,13 @@ fn solana_signature_pages_validate_records_and_return_next_cursor_only_for_full_
     let signature = "1".repeat(64);
     let full_page = Value::Array(
         (0..1000)
-            .map(|slot| json!({
-                "signature": signature,
-                "slot": slot,
-                "err": null
-            }))
+            .map(|slot| {
+                json!({
+                    "signature": signature,
+                    "slot": slot,
+                    "err": null
+                })
+            })
             .collect(),
     );
 
@@ -1046,16 +1048,22 @@ fn solana_signature_pages_validate_records_and_return_next_cursor_only_for_full_
     assert_eq!(page.next_cursor, None);
     assert!(!page.has_more);
 
-    assert!(adapters::parse_solana_signature_page(&json!([{
-        "signature": "not-a-signature",
-        "slot": 42,
-        "err": null
-    }])).is_err());
-    assert!(adapters::parse_solana_signature_page(&json!([{
-        "signature": signature,
-        "slot": "42",
-        "err": null
-    }])).is_err());
+    assert!(
+        adapters::parse_solana_signature_page(&json!([{
+            "signature": "not-a-signature",
+            "slot": 42,
+            "err": null
+        }]))
+        .is_err()
+    );
+    assert!(
+        adapters::parse_solana_signature_page(&json!([{
+            "signature": signature,
+            "slot": "42",
+            "err": null
+        }]))
+        .is_err()
+    );
 }
 
 #[tokio::test]
@@ -1064,14 +1072,9 @@ async fn solana_signature_page_sends_cursor_and_bounds_requests() {
     let address = "11111111111111111111111111111111";
     let (provider, state, task) = start_mock(Mock::default()).await;
 
-    let page = adapters::get_solana_signature_page(
-        &provider,
-        address,
-        Some(&cursor),
-        25,
-    )
-    .await
-    .unwrap();
+    let page = adapters::get_solana_signature_page(&provider, address, Some(&cursor), 25)
+        .await
+        .unwrap();
     assert_eq!(page.transactions.len(), 1);
     assert!(!page.has_more);
 
@@ -1086,25 +1089,21 @@ async fn solana_signature_page_sends_cursor_and_bounds_requests() {
     assert_eq!(body["params"][1]["commitment"], "finalized");
     drop(calls);
 
-    assert!(adapters::get_solana_signature_page(&provider, address, None, 0)
-        .await
-        .is_err());
-    assert!(adapters::get_solana_signature_page(
-        &provider,
-        address,
-        None,
-        1001
-    )
-    .await
-    .is_err());
-    assert!(adapters::get_solana_signature_page(
-        &provider,
-        address,
-        Some("invalid"),
-        20
-    )
-    .await
-    .is_err());
+    assert!(
+        adapters::get_solana_signature_page(&provider, address, None, 0)
+            .await
+            .is_err()
+    );
+    assert!(
+        adapters::get_solana_signature_page(&provider, address, None, 1001)
+            .await
+            .is_err()
+    );
+    assert!(
+        adapters::get_solana_signature_page(&provider, address, Some("invalid"), 20)
+            .await
+            .is_err()
+    );
 
     task.abort();
 }

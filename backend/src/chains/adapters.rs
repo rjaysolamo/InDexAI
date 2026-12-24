@@ -518,7 +518,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
         result.field("Finalized native balance", balance);
         result.field("Requested commitment", COMMITMENT);
         result.notices.push(
-            "The requested commitment is provider-reported context, not an independent verification of fork canonicality.".into(),
+            "The requested commitment is provider-reported context; fork canonicality is not independently verified.".into(),
         );
 
         match p

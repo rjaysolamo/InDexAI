@@ -357,3 +357,121 @@ mod tests {
         assert!(validate("devnet", "sig", 1, "", "rpc", "processed").is_err());
     }
 }
+
+    #[tokio::test]
+    async fn database_lifecycle_is_auditable_and_replay_safe() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0001_solana_observations.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        static NEXT_ID: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(1);
+        let signature = format!(
+            "integration-{}-{}",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
+        let make_observation = |blockhash: &str, commitment: &str| SolanaObservation {
+            cluster: "devnet".into(),
+            signature: signature.clone(),
+            slot: 42,
+            blockhash: blockhash.into(),
+            provider: "rpc.example.test".into(),
+            commitment: commitment.into(),
+            status: "canonical".into(),
+            revision: 1,
+        };
+
+        let processed = make_observation("block-a", "processed");
+        assert!(record(&pool, &processed).await.unwrap());
+        assert!(!record(&pool, &processed).await.unwrap());
+        assert!(record(&pool, &make_observation("block-a", "confirmed")).await.unwrap());
+        assert!(record(&pool, &make_observation("block-a", "finalized")).await.unwrap());
+
+        let replacement = make_observation("block-b", "finalized");
+        assert!(replace_fork(&pool, &replacement).await.unwrap());
+        assert!(!replace_fork(&pool, &replacement).await.unwrap());
+        assert!(record(&pool, &processed).await.is_err());
+
+        let previous = sqlx::query_as::<_, (String, i64)>(
+            "SELECT status, revision FROM solana_observations \
+             WHERE cluster = 'devnet' AND signature = $1 AND blockhash = 'block-a'",
+        )
+        .bind(&signature)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(previous.0, "orphaned");
+        assert_eq!(previous.1, 4);
+
+        let current = sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT status, commitment, revision FROM solana_observations \
+             WHERE cluster = 'devnet' AND signature = $1 AND blockhash = 'block-b'",
+        )
+        .bind(&signature)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(current, ("canonical".into(), "finalized".into(), 1));
+
+        let event_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM solana_observation_events \
+             WHERE cluster = 'devnet' AND signature = $1",
+        )
+        .bind(&signature)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(event_count, 5);
+
+        let orphan_signature = format!("{signature}-orphan");
+        let orphaned = SolanaObservation {
+            signature: orphan_signature.clone(),
+            ..processed.clone()
+        };
+        assert!(record(&pool, &orphaned).await.unwrap());
+        assert!(orphan(
+            &pool,
+            "devnet",
+            &orphan_signature,
+            "block-a",
+            "rpc.example.test"
+        )
+        .await
+        .unwrap());
+        assert!(!orphan(
+            &pool,
+            "devnet",
+            &orphan_signature,
+            "block-a",
+            "rpc.example.test"
+        )
+        .await
+        .unwrap());
+        assert!(record(&pool, &orphaned).await.is_err());
+
+        sqlx::query(
+            "DELETE FROM solana_observation_events WHERE cluster = 'devnet' AND signature LIKE $1",
+        )
+        .bind(format!("{signature}%"))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "DELETE FROM solana_observations WHERE cluster = 'devnet' AND signature LIKE $1",
+        )
+        .bind(format!("{signature}%"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+

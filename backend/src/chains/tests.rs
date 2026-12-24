@@ -296,8 +296,11 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
 async fn solana_delayed_transaction_response_recovers_after_null_result() {
     let success = json!({"result": {
         "slot": 123,
-        "meta": {"err": null, "fee": 5000},
-        "transaction": {"message": {"accountKeys": ["FeePayer"], "instructions": []}}
+        "meta": {"err": null, "fee": 5000, "preTokenBalances": [], "postTokenBalances": []},
+        "transaction": {
+            "signatures": ["1".repeat(64)],
+            "message": {"accountKeys": ["FeePayer"], "instructions": []}
+        }
     }});
     let (provider, state, task) = start_mock(Mock {
         response_sequence: Arc::new(Mutex::new(vec![
@@ -672,8 +675,11 @@ fn solana_token_balance_deltas_reject_malformed_or_ambiguous_provider_data() {
 #[test]
 fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
     let transaction = json!({
+        "slot": 42,
         "transaction": {
+            "signatures": ["signature"],
             "message": {
+                "accountKeys": ["InnerSource", "InnerDestination"],
                 "instructions": [{
                     "program": "spl-token",
                     "parsed": {
@@ -690,6 +696,16 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
         },
         "meta": {
             "err": null,
+            "preTokenBalances": [{
+                "accountIndex": 0,
+                "mint": "InnerMint",
+                "uiTokenAmount": {"amount": "100", "decimals": 9}
+            }],
+            "postTokenBalances": [{
+                "accountIndex": 1,
+                "mint": "InnerMint",
+                "uiTokenAmount": {"amount": "9007199254741093", "decimals": 9}
+            }],
             "innerInstructions": [{
                 "index": 2,
                 "instructions": [{
@@ -725,8 +741,11 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
     assert!(values.iter().any(|value| {
         value.contains("spl-token-2022 transfer")
             && value.contains("inner instruction 2:0")
+            && value.contains("mint InnerMint")
             && value.contains("raw amount 9007199254740993")
-            && value.contains("decimals unavailable")
+            && value.contains("decimals 9")
+            && value.contains("mint source transaction token balances")
+            && value.contains("decimals source transaction token balances")
     }));
     assert!(
         lookup
@@ -734,6 +753,40 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
             .iter()
             .any(|notice| notice.contains("instruction-level evidence"))
     );
+}
+
+#[test]
+fn solana_parsed_token_transfers_disclose_unresolved_metadata() {
+    let transaction = json!({
+        "slot": 42,
+        "transaction": {
+            "signatures": ["signature"],
+            "message": {
+                "instructions": [{
+                    "program": "spl-token",
+                    "parsed": {"type": "transfer", "info": {
+                        "source": "SourceAccount",
+                        "destination": "DestinationAccount",
+                        "amount": "123"
+                    }}
+                }]
+            }
+        },
+        "meta": {"err": null}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.iter().any(|field| {
+        field.value.contains("mint unavailable")
+            && field.value.contains("decimals unavailable")
+            && field.value.contains("mint source unavailable")
+    }));
+    assert!(lookup.notices.iter().any(|notice| {
+        notice.contains("incomplete mint or decimal metadata")
+            && notice.contains("Missing values were not inferred")
+    }));
 }
 
 #[test]
@@ -772,7 +825,9 @@ fn solana_parsed_token_transfers_skip_failed_transactions() {
 #[test]
 fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
     let transaction = json!({
+        "slot": 42,
         "transaction": {
+            "signatures": ["signature"],
             "message": {
                 "instructions": [{
                     "program": "spl-token",

@@ -1,6 +1,14 @@
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenMetadataSource {
+    Instruction,
+    TransactionTokenBalances,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SolanaTokenTransfer {
@@ -8,11 +16,14 @@ pub struct SolanaTokenTransfer {
     pub slot: u64,
     pub network: String,
     pub program: String,
+    pub instruction_type: String,
     pub source: String,
     pub destination: String,
     pub mint: Option<String>,
+    pub mint_source: Option<TokenMetadataSource>,
     pub amount: String,
     pub decimals: Option<u8>,
+    pub decimals_source: Option<TokenMetadataSource>,
     pub instruction_index: usize,
     pub inner_instruction_index: Option<usize>,
 }
@@ -50,7 +61,13 @@ pub fn parse_token_transfers(transaction: &Value) -> Result<Vec<SolanaTokenTrans
         )?;
     }
 
-    if let Some(groups) = meta.get("innerInstructions").and_then(Value::as_array) {
+    if let Some(groups) = meta
+        .get("innerInstructions")
+        .filter(|value| !value.is_null())
+    {
+        let groups = groups
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("invalid inner instructions"))?;
         for group in groups {
             let parent_index = group
                 .get("index")
@@ -73,7 +90,132 @@ pub fn parse_token_transfers(transaction: &Value) -> Result<Vec<SolanaTokenTrans
             }
         }
     }
+    resolve_token_balance_metadata(transaction, &mut transfers)?;
     Ok(transfers)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TokenAccountMetadata {
+    mint: String,
+    decimals: u8,
+}
+
+fn resolve_token_balance_metadata(
+    transaction: &Value,
+    transfers: &mut [SolanaTokenTransfer],
+) -> Result<()> {
+    let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
+        return Ok(());
+    };
+    let Some(account_keys) = transaction
+        .pointer("/transaction/message/accountKeys")
+        .and_then(Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    let mut account_indices = BTreeMap::new();
+    for (index, key) in account_keys.iter().enumerate() {
+        let address = key
+            .as_str()
+            .or_else(|| key.get("pubkey").and_then(Value::as_str))
+            .filter(|address| !address.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("invalid Solana account key"))?;
+        if account_indices.insert(address, index).is_some() {
+            anyhow::bail!("duplicate Solana account key");
+        }
+    }
+
+    let mut token_accounts = BTreeMap::new();
+    let mut mint_decimals = BTreeMap::new();
+    for field in ["preTokenBalances", "postTokenBalances"] {
+        let Some(value) = meta.get(field) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        let entries = value
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("invalid Solana token balance metadata"))?;
+        for entry in entries {
+            let account_index = entry
+                .get("accountIndex")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+                .filter(|index| *index < account_keys.len())
+                .ok_or_else(|| anyhow::anyhow!("invalid token account index"))?;
+            let mint = entry
+                .get("mint")
+                .and_then(Value::as_str)
+                .filter(|mint| !mint.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("missing token balance mint"))?;
+            entry
+                .pointer("/uiTokenAmount/amount")
+                .and_then(Value::as_str)
+                .ok_or_else(|| anyhow::anyhow!("missing raw token balance amount"))?
+                .parse::<u64>()
+                .map_err(|_| anyhow::anyhow!("invalid raw token balance amount"))?;
+            let decimals = entry
+                .pointer("/uiTokenAmount/decimals")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .ok_or_else(|| anyhow::anyhow!("invalid token balance decimals"))?;
+            if mint_decimals
+                .insert(mint, decimals)
+                .is_some_and(|previous| previous != decimals)
+            {
+                anyhow::bail!("conflicting decimals for token mint");
+            }
+            let metadata = TokenAccountMetadata {
+                mint: mint.to_owned(),
+                decimals,
+            };
+            if token_accounts
+                .insert(account_index, metadata.clone())
+                .is_some_and(|previous| previous != metadata)
+            {
+                anyhow::bail!("conflicting token account metadata");
+            }
+        }
+    }
+
+    for transfer in transfers {
+        let source_metadata = account_indices
+            .get(transfer.source.as_str())
+            .and_then(|index| token_accounts.get(index));
+        let destination_metadata = account_indices
+            .get(transfer.destination.as_str())
+            .and_then(|index| token_accounts.get(index));
+        if source_metadata
+            .zip(destination_metadata)
+            .is_some_and(|(source, destination)| source != destination)
+        {
+            anyhow::bail!("SPL transfer token accounts have conflicting metadata");
+        }
+        let Some(metadata) = source_metadata.or(destination_metadata) else {
+            continue;
+        };
+        if transfer
+            .mint
+            .as_ref()
+            .is_some_and(|mint| mint != &metadata.mint)
+            || transfer
+                .decimals
+                .is_some_and(|decimals| decimals != metadata.decimals)
+        {
+            anyhow::bail!("SPL instruction conflicts with token balance metadata");
+        }
+        if transfer.mint.is_none() {
+            transfer.mint = Some(metadata.mint.clone());
+            transfer.mint_source = Some(TokenMetadataSource::TransactionTokenBalances);
+        }
+        if transfer.decimals.is_none() {
+            transfer.decimals = Some(metadata.decimals);
+            transfer.decimals_source = Some(TokenMetadataSource::TransactionTokenBalances);
+        }
+    }
+    Ok(())
 }
 
 fn parse_instruction(
@@ -101,40 +243,53 @@ fn parse_instruction(
         .ok_or_else(|| anyhow::anyhow!("invalid parsed SPL transfer info"))?;
     let source = required_string(info, "source")?;
     let destination = required_string(info, "destination")?;
-    let (amount, mint, decimals) = if instruction_type == Some("transferChecked") {
-        let token_amount = info
-            .get("tokenAmount")
-            .filter(|value| value.is_object())
-            .ok_or_else(|| anyhow::anyhow!("missing checked transfer amount"))?;
-        let decimals = token_amount
-            .get("decimals")
-            .and_then(Value::as_u64)
-            .and_then(|value| u8::try_from(value).ok())
-            .ok_or_else(|| anyhow::anyhow!("invalid checked transfer decimals"))?;
-        (
-            required_digits(token_amount, "amount")?,
-            Some(required_string(info, "mint")?.to_owned()),
-            Some(decimals),
-        )
-    } else {
-        let mint = match info.get("mint") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
-            _ => anyhow::bail!("invalid SPL transfer mint"),
+    let (amount, mint, decimals, mint_source, decimals_source) =
+        if instruction_type == Some("transferChecked") {
+            let token_amount = info
+                .get("tokenAmount")
+                .filter(|value| value.is_object())
+                .ok_or_else(|| anyhow::anyhow!("missing checked transfer amount"))?;
+            let decimals = token_amount
+                .get("decimals")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .ok_or_else(|| anyhow::anyhow!("invalid checked transfer decimals"))?;
+            (
+                required_digits(token_amount, "amount")?,
+                Some(required_string(info, "mint")?.to_owned()),
+                Some(decimals),
+                Some(TokenMetadataSource::Instruction),
+                Some(TokenMetadataSource::Instruction),
+            )
+        } else {
+            let mint = match info.get("mint") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
+                _ => anyhow::bail!("invalid SPL transfer mint"),
+            };
+            let mint_source = mint.as_ref().map(|_| TokenMetadataSource::Instruction);
+            (
+                required_digits(info, "amount")?,
+                mint,
+                None,
+                mint_source,
+                None,
+            )
         };
-        (required_digits(info, "amount")?, mint, None)
-    };
 
     transfers.push(SolanaTokenTransfer {
         signature: signature.to_owned(),
         slot,
         network: "mainnet-beta".into(),
         program: program.unwrap_or_default().to_owned(),
+        instruction_type: instruction_type.unwrap_or_default().to_owned(),
         source: source.to_owned(),
         destination: destination.to_owned(),
         mint,
+        mint_source,
         amount,
         decimals,
+        decimals_source,
         instruction_index,
         inner_instruction_index,
     });
@@ -203,8 +358,20 @@ mod tests {
         let transfers = parse_token_transfers(&transaction()).expect("valid fixture");
         assert_eq!(transfers.len(), 2);
         assert_eq!(transfers[0].amount, "2500000");
+        assert_eq!(
+            transfers[0].mint_source,
+            Some(TokenMetadataSource::Instruction)
+        );
         assert_eq!(transfers[0].decimals, Some(6));
+        assert_eq!(
+            transfers[0].decimals_source,
+            Some(TokenMetadataSource::Instruction)
+        );
         assert_eq!(transfers[1].amount, "7");
+        assert_eq!(transfers[1].mint, None);
+        assert_eq!(transfers[1].mint_source, None);
+        assert_eq!(transfers[1].decimals, None);
+        assert_eq!(transfers[1].decimals_source, None);
         assert_eq!(transfers[1].inner_instruction_index, Some(0));
         assert_eq!(transfers[1].network, "mainnet-beta");
     }
@@ -237,6 +404,142 @@ mod tests {
         let transfers = parse_token_transfers(&value).expect("valid u64 token amount");
         assert_eq!(transfers[0].amount, "18446744073709551615");
         assert_eq!(transfers[0].decimals, Some(0));
+    }
+
+    #[test]
+    fn unchecked_transfers_resolve_mint_and_decimals_from_token_balances() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0] = serde_json::json!({
+            "program": "spl-token-2022",
+            "parsed": {"type": "transfer", "info": {
+                "source": "source-account",
+                "destination": "destination-account",
+                "amount": "123456789"
+            }}
+        });
+        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
+            {"pubkey": "source-account", "signer": false, "writable": true},
+            "destination-account"
+        ]);
+        value["meta"]["innerInstructions"] = serde_json::json!([]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-address",
+            "uiTokenAmount": {"amount": "200", "decimals": 9}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "mint-address",
+            "uiTokenAmount": {"amount": "323456989", "decimals": 9}
+        }]);
+
+        let transfers = parse_token_transfers(&value).expect("token balance metadata");
+        assert_eq!(transfers.len(), 1);
+        assert_eq!(transfers[0].mint.as_deref(), Some("mint-address"));
+        assert_eq!(transfers[0].decimals, Some(9));
+        assert_eq!(
+            transfers[0].mint_source,
+            Some(TokenMetadataSource::TransactionTokenBalances)
+        );
+        assert_eq!(
+            transfers[0].decimals_source,
+            Some(TokenMetadataSource::TransactionTokenBalances)
+        );
+        assert_eq!(transfers[0].amount, "123456789");
+    }
+
+    #[test]
+    fn token_transfers_reject_conflicting_source_and_destination_metadata() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0] = serde_json::json!({
+            "program": "spl-token",
+            "parsed": {"type": "transfer", "info": {
+                "source": "source-account",
+                "destination": "destination-account",
+                "amount": "10"
+            }}
+        });
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
+        value["meta"]["innerInstructions"] = serde_json::json!([]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-a",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "mint-b",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
+    fn token_balance_metadata_cannot_override_checked_instruction_metadata() {
+        let mut value = transaction();
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "different-mint",
+            "uiTokenAmount": {"amount": "2500000", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "different-mint",
+            "uiTokenAmount": {"amount": "2500000", "decimals": 6}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
+    fn conflicting_pre_and_post_token_account_metadata_is_rejected() {
+        let mut value = transaction();
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-a",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "mint-a",
+            "uiTokenAmount": {"amount": "10", "decimals": 9}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
+    }
+
+    #[test]
+    fn conflicting_decimals_for_the_same_mint_across_accounts_are_rejected() {
+        let mut value = transaction();
+        value["transaction"]["message"]["instructions"][0] = serde_json::json!({
+            "program": "spl-token",
+            "parsed": {"type": "transfer", "info": {
+                "source": "source-account",
+                "destination": "destination-account",
+                "amount": "10"
+            }}
+        });
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
+        value["meta"]["innerInstructions"] = serde_json::json!([]);
+        value["meta"]["preTokenBalances"] = serde_json::json!([{
+            "accountIndex": 0,
+            "mint": "same-mint",
+            "uiTokenAmount": {"amount": "10", "decimals": 6}
+        }]);
+        value["meta"]["postTokenBalances"] = serde_json::json!([{
+            "accountIndex": 1,
+            "mint": "same-mint",
+            "uiTokenAmount": {"amount": "10", "decimals": 9}
+        }]);
+
+        assert!(parse_token_transfers(&value).is_err());
     }
 
     #[test]

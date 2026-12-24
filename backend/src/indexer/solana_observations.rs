@@ -173,6 +173,9 @@ pub async fn orphan(
         tx.commit().await?;
         return Ok(false);
     }
+    if commitment == "finalized" {
+        bail!("finalized Solana observations cannot be orphaned");
+    }
 
     sqlx::query(
         "UPDATE solana_observations SET status = 'orphaned', orphaned_at = NOW(), \
@@ -221,6 +224,9 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
     .await?;
 
     if let Some((slot, blockhash, commitment, _)) = current {
+        if blockhash != observation.blockhash && commitment == "finalized" {
+            bail!("finalized Solana observations cannot be replaced by fork evidence");
+        }
         if blockhash == observation.blockhash {
             if slot != observation.slot {
                 bail!("Solana observation slot conflicts with the stored blockhash");
@@ -419,12 +425,6 @@ mod tests {
                 .await
                 .unwrap()
         );
-        assert!(
-            record(&pool, &make_observation("block-a", "finalized"))
-                .await
-                .unwrap()
-        );
-
         let replacement = make_observation("block-b", "finalized");
         assert!(replace_fork(&pool, &replacement).await.unwrap());
         assert!(
@@ -462,7 +462,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(previous.0, "orphaned");
-        assert_eq!(previous.1, 4);
+        assert_eq!(previous.1, 3);
 
         let current = sqlx::query_as::<_, (String, String, i64)>(
             "SELECT status, commitment, revision FROM solana_observations \
@@ -482,7 +482,7 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(event_count, 5);
+        assert_eq!(event_count, 4);
 
         let orphan_signature = format!("{signature}-orphan");
         let orphaned = SolanaObservation {
@@ -513,6 +513,44 @@ mod tests {
             .unwrap()
         );
         assert!(record(&pool, &orphaned).await.is_err());
+
+        let finalized_signature = format!("{signature}-finalized");
+        let finalized = SolanaObservation {
+            signature: finalized_signature.clone(),
+            commitment: "finalized".into(),
+            ..processed.clone()
+        };
+        assert!(record(&pool, &finalized).await.unwrap());
+        assert!(
+            orphan(
+                &pool,
+                "devnet",
+                &finalized_signature,
+                "block-a",
+                "rpc.example.test"
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            replace_fork(
+                &pool,
+                &SolanaObservation {
+                    blockhash: "block-finalized-fork".into(),
+                    ..finalized.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
+        let finalized_state = sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT status, commitment, revision FROM solana_observations WHERE cluster = 'devnet' AND signature = $1 AND blockhash = 'block-a'",
+        )
+        .bind(&finalized_signature)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(finalized_state, ("canonical".into(), "finalized".into(), 1));
 
         sqlx::query(
             "DELETE FROM solana_observation_events WHERE cluster = 'devnet' AND signature LIKE $1",

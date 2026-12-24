@@ -431,8 +431,8 @@ pub(super) fn append_solana_token_transfers(
         return Ok(());
     }
 
-    let transfers = crate::indexer::solana::parse_token_transfers(transaction)
-        .map_err(|_| bad_provider())?;
+    let transfers =
+        crate::indexer::solana::parse_token_transfers(transaction).map_err(|_| bad_provider())?;
     let unresolved = transfers
         .iter()
         .filter(|transfer| transfer.mint.is_none() || transfer.decimals.is_none())

@@ -753,6 +753,40 @@ fn solana_parsed_token_transfers_include_top_level_and_inner_instructions() {
 }
 
 #[test]
+fn solana_parsed_token_transfers_disclose_unresolved_metadata() {
+    let transaction = json!({
+        "slot": 42,
+        "transaction": {
+            "signatures": ["signature"],
+            "message": {
+                "instructions": [{
+                    "program": "spl-token",
+                    "parsed": {"type": "transfer", "info": {
+                        "source": "SourceAccount",
+                        "destination": "DestinationAccount",
+                        "amount": "123"
+                    }}
+                }]
+            }
+        },
+        "meta": {"err": null}
+    });
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+
+    adapters::append_solana_token_transfers(&mut lookup, &transaction).unwrap();
+
+    assert!(lookup.fields.iter().any(|field| {
+        field.value.contains("mint unavailable")
+            && field.value.contains("decimals unavailable")
+            && field.value.contains("mint source unavailable")
+    }));
+    assert!(lookup.notices.iter().any(|notice| {
+        notice.contains("incomplete mint or decimal metadata")
+            && notice.contains("Missing values were not inferred")
+    }));
+}
+
+#[test]
 fn solana_parsed_token_transfers_skip_failed_transactions() {
     let transaction = json!({
         "transaction": {

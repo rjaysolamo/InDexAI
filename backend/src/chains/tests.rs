@@ -293,6 +293,63 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
 }
 
 #[tokio::test]
+async fn solana_delayed_transaction_response_recovers_after_null_result() {
+    let success = json!({"result": {
+        "slot": 123,
+        "meta": {"err": null, "fee": 5000},
+        "transaction": {"message": {"accountKeys": ["FeePayer"], "instructions": []}}
+    }});
+    let (provider, state, task) = start_mock(Mock {
+        response_sequence: Arc::new(Mutex::new(vec![
+            (StatusCode::OK, json!({"result": null})),
+            (StatusCode::OK, success),
+        ])),
+        ..Default::default()
+    })
+    .await;
+
+    let result = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+        .await
+        .unwrap();
+
+    assert!(result.fields.iter().any(|field| field.label == "Slot"));
+    assert_eq!(
+        state.calls.lock().unwrap().len(),
+        2,
+        "a delayed transaction should recover within the bounded retry window"
+    );
+    task.abort();
+}
+
+#[tokio::test]
+async fn solana_partial_metadata_is_reported_without_inventing_zero_transfers() {
+    let (provider, _, task) = start_mock(Mock {
+        override_response: Some((
+            StatusCode::OK,
+            json!({"result": {
+                "slot": 123,
+                "meta": {"err": null},
+                "transaction": {"message": {"accountKeys": ["FeePayer"]}}
+            }}),
+        )),
+        ..Default::default()
+    })
+    .await;
+
+    let result = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+        .await
+        .unwrap();
+
+    assert!(result.transactions.is_empty());
+    assert!(result.notices.iter().any(|notice| {
+        notice.contains("Partial transaction metadata")
+            && notice.contains("preTokenBalances")
+            && notice.contains("not interpreted as zero")
+    }));
+    task.abort();
+}
+
+#[tokio::test]
 async fn solana_missing_transaction_is_retried_before_returning_not_found() {
     let (provider, state, task) = start_mock(Mock {
         override_response: Some((StatusCode::OK, json!({"result": null}))),

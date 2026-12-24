@@ -2,7 +2,7 @@ use axum::http::StatusCode;
 use serde::Serialize;
 use sqlx::PgPool;
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize)]
 pub struct SolanaMetadataGap {
     pub cluster: String,
     pub signature: String,
@@ -79,20 +79,63 @@ pub async fn get(
     cluster: &str,
     signature: &str,
 ) -> Result<Option<SolanaMetadataGap>, sqlx::Error> {
-    sqlx::query_as::<_, SolanaMetadataGap>(
-        "SELECT cluster, signature, provider, status, retryable, attempts, \
-         to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS first_seen_at, \
-         to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_seen_at, \
-         CASE WHEN next_retry_at IS NULL THEN NULL ELSE \
-         to_char(next_retry_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END AS next_retry_at, \
-         CASE WHEN resolved_at IS NULL THEN NULL ELSE \
-         to_char(resolved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END AS resolved_at, \
+    let row = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            String,
+            bool,
+            i32,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            i16,
+        ),
+    >(
+        "SELECT cluster, signature, provider, status, retryable, attempts, \\
+         to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"'), \\
+         to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"'), \\
+         CASE WHEN next_retry_at IS NULL THEN NULL ELSE \\
+         to_char(next_retry_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"') END, \\
+         CASE WHEN resolved_at IS NULL THEN NULL ELSE \\
+         to_char(resolved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\\"T\\"HH24:MI:SS\\"Z\\"') END, \\
          last_http_status FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
     )
     .bind(cluster)
     .bind(signature)
     .fetch_optional(pool)
-    .await
+    .await?;
+
+    Ok(row.map(
+        |(
+            cluster,
+            signature,
+            provider,
+            status,
+            retryable,
+            attempts,
+            first_seen_at,
+            last_seen_at,
+            next_retry_at,
+            resolved_at,
+            last_http_status,
+        )| SolanaMetadataGap {
+            cluster,
+            signature,
+            provider,
+            status,
+            retryable,
+            attempts,
+            first_seen_at,
+            last_seen_at,
+            next_retry_at,
+            resolved_at,
+            last_http_status,
+        },
+    ))
 }
 
 #[cfg(test)]

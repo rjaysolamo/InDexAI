@@ -136,13 +136,8 @@ impl Connections {
             };
 
             for gap in gaps {
-                match adapters::lookup(
-                    Chain::Solana,
-                    "transaction",
-                    &gap.signature,
-                    &provider,
-                )
-                .await
+                match adapters::lookup(Chain::Solana, "transaction", &gap.signature, &provider)
+                    .await
                 {
                     Ok(result) => {
                         if let Err(error) =
@@ -174,8 +169,7 @@ impl Connections {
                         {
                             eprintln!(
                                 "Unable to update Solana metadata gap {} after attempt {}: {persist_error}",
-                                gap.signature,
-                                gap.attempts
+                                gap.signature, gap.attempts
                             );
                         }
                     }

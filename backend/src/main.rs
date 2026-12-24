@@ -87,7 +87,9 @@ async fn main() -> Result<()> {
             get(scan_erc20),
         )
         .with_state(app_state)
-        .merge(chains::router(chains::Connections::from_env().with_pool(pool.clone())));
+        .merge(chains::router(
+            chains::Connections::from_env().with_pool(pool.clone()),
+        ));
 
     let address = SocketAddr::from((config.host, config.port));
 

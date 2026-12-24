@@ -143,7 +143,7 @@ impl Connections {
                     &provider,
                     &cluster,
                 )
-                    .await
+                .await
                 {
                     Ok(result) => {
                         if let Err(error) =
@@ -341,7 +341,8 @@ async fn lookup(
         state.provider(chain),
         &state.solana_cluster,
     )
-    .await {
+    .await
+    {
         Ok(result) => {
             if chain == Chain::Solana
                 && kind == "transaction"

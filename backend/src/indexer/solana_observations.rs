@@ -67,11 +67,11 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
     .await?;
 
     if let Some((slot, blockhash, commitment, status)) = current {
-        if slot != observation.slot {
-            bail!("Solana observation slot conflicts with the stored blockhash");
-        }
         if blockhash != observation.blockhash {
             bail!("Solana fork conflict: use replace_fork to change the canonical blockhash");
+        }
+        if slot != observation.slot {
+            bail!("Solana observation slot conflicts with the stored blockhash");
         }
         if status == "orphaned" {
             bail!("orphaned Solana observations cannot be promoted");
@@ -281,8 +281,8 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
         .await?;
     }
 
-    let previous = sqlx::query_as::<_, (String,)>(
-        "SELECT status FROM solana_observations \
+    let previous = sqlx::query_as::<_, (i64, String)>(
+        "SELECT slot, status FROM solana_observations \
          WHERE cluster = $1 AND signature = $2 AND blockhash = $3 FOR UPDATE",
     )
     .bind(&observation.cluster)
@@ -291,7 +291,10 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
     .fetch_optional(&mut *tx)
     .await?;
 
-    if previous.is_some() {
+    if let Some((slot, _)) = previous {
+        if slot != observation.slot {
+            bail!("Solana observation slot conflicts with the stored blockhash");
+        }
         sqlx::query(
             "UPDATE solana_observations SET slot = $4, provider = $5, commitment = $6, \
              status = 'canonical', observed_at = NOW(), finalized_at = \

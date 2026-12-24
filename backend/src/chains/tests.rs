@@ -557,6 +557,86 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
 }
 
 #[tokio::test]
+async fn solana_lookup_exposes_requested_finalized_commitment_separately_from_execution_status() {
+    let (provider, state, task) = start_mock(Mock {
+        override_response: Some((
+            StatusCode::OK,
+            json!({"result": {
+                "slot": 123,
+                "meta": {"err": null, "fee": 5000},
+                "transaction": {"message": {"accountKeys": ["FeePayer"]}}
+            }}),
+        )),
+        ..Default::default()
+    })
+    .await;
+
+    let result = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
+        .await
+        .unwrap();
+
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| field.label == "Status" && field.value == "Success")
+    );
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| field.label == "Requested commitment" && field.value == "finalized")
+    );
+    assert!(
+        result
+            .notices
+            .iter()
+            .any(|notice| notice.contains("not an independent verification of fork canonicality"))
+    );
+    assert!(state.calls.lock().unwrap().iter().any(|(_, body)| {
+        body["method"] == "getTransaction" && body["params"][1]["commitment"] == "finalized"
+    }));
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn solana_address_lookup_exposes_requested_finalized_commitment() {
+    let (provider, state, task) = start_mock(Mock {
+        override_response: Some((StatusCode::OK, json!({"result": {"value": 1234567890}}))),
+        ..Default::default()
+    })
+    .await;
+
+    let result = adapters::lookup(
+        Chain::Solana,
+        "address",
+        "11111111111111111111111111111111",
+        &provider,
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| { field.label == "Requested commitment" && field.value == "finalized" })
+    );
+    assert!(
+        result
+            .notices
+            .iter()
+            .any(|notice| { notice.contains("fork canonicality is not independently verified") })
+    );
+    assert!(state.calls.lock().unwrap().iter().any(|(_, body)| {
+        body["method"] == "getBalance" && body["params"][1]["commitment"] == "finalized"
+    }));
+
+    task.abort();
+}
+
+#[tokio::test]
 async fn solana_missing_execution_metadata_is_not_reported_as_success() {
     for (meta, expected, warns) in [
         (Value::Null, "Execution status unavailable", true),

@@ -106,7 +106,7 @@ impl Connections {
     }
 
     pub async fn run_metadata_gap_worker(self) {
-        let Some(pool) = self.pool else {
+        let Some(pool) = self.pool.clone() else {
             return;
         };
         let provider = self.provider(Chain::Solana).clone();

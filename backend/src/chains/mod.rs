@@ -255,9 +255,7 @@ async fn lookup(
                         if changed { "Recorded or reconciled" } else { "Already current" },
                     );
                     match sqlx::query_as::<_, (i64, String, String, String, String, i64)>(
-                        "SELECT slot, blockhash, provider, commitment, status, revision \\
-                         FROM solana_observations WHERE cluster = $1 AND signature = $2 \\
-                         ORDER BY (status = 'canonical') DESC, observed_at DESC LIMIT 1",
+                        "SELECT slot, blockhash, provider, commitment, status, revision FROM solana_observations WHERE cluster = $1 AND signature = $2 ORDER BY (status = 'canonical') DESC, observed_at DESC LIMIT 1,
                     )
                     .bind(&state.solana_cluster)
                     .bind(&target)

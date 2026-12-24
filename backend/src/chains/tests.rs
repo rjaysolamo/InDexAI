@@ -803,7 +803,6 @@ async fn finalized_blockhash_uses_finalized_get_block_and_safe_provider_identity
     task.abort();
 }
 
-
 #[test]
 fn solana_finality_observation_is_exposed_in_lookup_json() {
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));

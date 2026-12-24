@@ -438,13 +438,24 @@ fn append_solana_token_instruction(
             .ok_or_else(bad_provider)?;
         (
             raw_amount,
-            Some(info["mint"].as_str().ok_or_else(bad_provider)?.to_owned()),
+            Some(
+                info["mint"]
+                    .as_str()
+                    .filter(|mint| !mint.is_empty())
+                    .ok_or_else(bad_provider)?
+                    .to_owned(),
+            ),
             Some(decimals),
         )
     } else {
+        let mint = match info.get("mint") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
+            _ => return Err(bad_provider()),
+        };
         (
             info["amount"].as_str().ok_or_else(bad_provider)?.to_owned(),
-            info.get("mint").and_then(Value::as_str).map(str::to_owned),
+            mint,
             None,
         )
     };

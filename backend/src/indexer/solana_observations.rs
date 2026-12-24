@@ -382,6 +382,10 @@ mod tests {
             .connect(&database_url)
             .await
             .unwrap();
+        sqlx::query("SELECT pg_advisory_lock(712345678901)")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/0001_solana_observations.sql"
         ))
@@ -566,5 +570,8 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-    }
+        sqlx::query("SELECT pg_advisory_unlock(712345678901)")
+            .execute(&pool)
+            .await
+            .unwrap();
 }

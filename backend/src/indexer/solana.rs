@@ -28,7 +28,10 @@ pub struct SolanaTokenTransfer {
     pub inner_instruction_index: Option<usize>,
 }
 
-pub fn parse_token_transfers(transaction: &Value, network: &str) -> Result<Vec<SolanaTokenTransfer>> {
+pub fn parse_token_transfers(
+    transaction: &Value,
+    network: &str,
+) -> Result<Vec<SolanaTokenTransfer>> {
     if network.trim().is_empty() {
         anyhow::bail!("missing Solana network identity");
     }

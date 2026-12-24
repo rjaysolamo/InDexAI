@@ -53,7 +53,7 @@ fn history_error(result: &mut Lookup) {
 }
 
 type TokenBalanceKey = (u64, String);
-type TokenBalances = BTreeMap<TokenBalanceKey, (u64, u64, String)>;
+type TokenBalances = BTreeMap<TokenBalanceKey, (u64, u8, String)>;
 
 fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances>> {
     let Some(value) = meta.get(key) else {
@@ -66,7 +66,10 @@ fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances
     let mut balances = BTreeMap::new();
     for entry in entries {
         let account_index = entry["accountIndex"].as_u64().ok_or_else(bad_provider)?;
-        let mint = entry["mint"].as_str().ok_or_else(bad_provider)?;
+        let mint = entry["mint"]
+            .as_str()
+            .filter(|mint| !mint.is_empty())
+            .ok_or_else(bad_provider)?;
         let owner = match entry.get("owner") {
             None | Some(Value::Null) => String::new(),
             Some(Value::String(owner)) => owner.clone(),
@@ -79,7 +82,7 @@ fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances
             .map_err(|_| bad_provider())?;
         let decimals = entry["uiTokenAmount"]["decimals"]
             .as_u64()
-            .filter(|value| *value <= 38)
+            .and_then(|value| u8::try_from(value).ok())
             .ok_or_else(bad_provider)?;
         if balances
             .insert((account_index, mint.to_owned()), (amount, decimals, owner))
@@ -91,10 +94,10 @@ fn solana_token_balances(meta: &Value, key: &str) -> Result<Option<TokenBalances
     Ok(Some(balances))
 }
 
-fn format_signed_token_amount(amount: i128, decimals: u64) -> String {
+fn format_signed_token_amount(amount: i128, decimals: u8) -> String {
     let negative = amount < 0;
     let digits = amount.unsigned_abs().to_string();
-    let decimals = decimals as usize;
+    let decimals = usize::from(decimals);
     let padded = format!("{digits:0>width$}", width = decimals + 1);
     let (whole, fraction) = padded.split_at(padded.len() - decimals);
     let fraction = fraction.trim_end_matches('0');
@@ -120,6 +123,16 @@ pub(super) fn append_solana_token_balance_changes(
     ) else {
         return Ok(());
     };
+
+    let mut mint_decimals = BTreeMap::new();
+    for ((_, mint), (_, decimals, _)) in pre.iter().chain(post.iter()) {
+        if mint_decimals
+            .insert(mint, *decimals)
+            .is_some_and(|previous| previous != *decimals)
+        {
+            return Err(bad_provider());
+        }
+    }
 
     let keys: std::collections::BTreeSet<_> = pre.keys().chain(post.keys()).cloned().collect();
     let mut changes = 0;
@@ -435,7 +448,7 @@ fn append_solana_token_instruction(
             None,
         )
     };
-    if raw_amount.is_empty() || !raw_amount.bytes().all(|byte| byte.is_ascii_digit()) {
+    if raw_amount.parse::<u64>().is_err() {
         return Err(bad_provider());
     }
 

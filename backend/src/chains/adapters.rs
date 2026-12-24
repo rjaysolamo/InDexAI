@@ -29,8 +29,18 @@ pub async fn status(chain: Chain, provider: &Provider) -> Result<String> {
 }
 
 pub async fn lookup(chain: Chain, kind: &str, target: &str, provider: &Provider) -> Result<Lookup> {
+    lookup_with_cluster(chain, kind, target, provider, "mainnet-beta").await
+}
+
+pub(super) async fn lookup_with_cluster(
+    chain: Chain,
+    kind: &str,
+    target: &str,
+    provider: &Provider,
+    solana_cluster: &str,
+) -> Result<Lookup> {
     match chain {
-        Chain::Solana => solana(kind, target, provider).await,
+        Chain::Solana => solana(kind, target, provider, solana_cluster).await,
         Chain::Bitcoin => bitcoin(kind, target, provider).await,
         Chain::Zcash => zcash(kind, target, provider).await,
         Chain::Monero => monero(kind, target, provider).await,
@@ -432,7 +442,7 @@ pub(super) fn append_solana_token_transfers(
     }
 
     let transfers =
-        crate::indexer::solana::parse_token_transfers(transaction).map_err(|_| bad_provider())?;
+        crate::indexer::solana::parse_token_transfers(transaction, solana_cluster)\n            .map_err(|_| bad_provider())?;
     let unresolved = transfers
         .iter()
         .filter(|transfer| transfer.mint.is_none() || transfer.decimals.is_none())
@@ -579,7 +589,7 @@ async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Valu
     Err(missing())
 }
 
-async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
+async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) -> Result<Lookup> {
     const COMMITMENT: &str = "finalized";
 
     if kind == "address" {
@@ -692,7 +702,7 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     append_solana_account_lifecycle(&mut result, &data).map_err(|_| malformed_provider())?;
     append_solana_native_transfers(&mut result, &data).map_err(|_| malformed_provider())?;
     append_solana_token_balance_changes(&mut result, &data).map_err(|_| malformed_provider())?;
-    append_solana_token_transfers(&mut result, &data).map_err(|_| malformed_provider())?;
+    append_solana_token_transfers(&mut result, &data, solana_cluster)\n        .map_err(|_| malformed_provider())?;
     Ok(result)
 }
 

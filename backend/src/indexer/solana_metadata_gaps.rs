@@ -221,6 +221,21 @@ mod tests {
         assert_eq!(retried.status, "provider_unavailable");
         assert_eq!(retried.attempts, 2);
 
+        record(
+            &pool,
+            "devnet",
+            &signature,
+            "rpc.example.test",
+            StatusCode::BAD_GATEWAY,
+            true,
+        )
+        .await
+        .unwrap();
+        let malformed = get(&pool, "devnet", &signature).await.unwrap().unwrap();
+        assert_eq!(malformed.status, "malformed");
+        assert!(!malformed.retryable);
+        assert!(malformed.next_retry_at.is_none());
+
         resolve(&pool, "devnet", &signature).await.unwrap();
         let resolved = get(&pool, "devnet", &signature).await.unwrap().unwrap();
         assert!(resolved.resolved_at.is_some());

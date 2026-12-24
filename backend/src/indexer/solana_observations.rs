@@ -439,6 +439,18 @@ mod tests {
             .is_err()
         );
         assert!(!replace_fork(&pool, &replacement).await.unwrap());
+        assert!(
+            replace_fork(
+                &pool,
+                &SolanaObservation {
+                    blockhash: "block-a".into(),
+                    slot: 43,
+                    ..replacement.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
         assert!(record(&pool, &processed).await.is_err());
 
         let previous = sqlx::query_as::<_, (String, i64)>(

@@ -479,10 +479,8 @@ mod tests {
     #[test]
     fn token_balance_metadata_cannot_override_checked_instruction_metadata() {
         let mut value = transaction();
-        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
-            "source-account",
-            "destination-account"
-        ]);
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
         value["meta"]["preTokenBalances"] = serde_json::json!([{
             "accountIndex": 0,
             "mint": "different-mint",
@@ -500,10 +498,8 @@ mod tests {
     #[test]
     fn conflicting_pre_and_post_token_account_metadata_is_rejected() {
         let mut value = transaction();
-        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
-            "source-account",
-            "destination-account"
-        ]);
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
         value["meta"]["preTokenBalances"] = serde_json::json!([{
             "accountIndex": 0,
             "mint": "mint-a",
@@ -529,10 +525,8 @@ mod tests {
                 "amount": "10"
             }}
         });
-        value["transaction"]["message"]["accountKeys"] = serde_json::json!([
-            "source-account",
-            "destination-account"
-        ]);
+        value["transaction"]["message"]["accountKeys"] =
+            serde_json::json!(["source-account", "destination-account"]);
         value["meta"]["innerInstructions"] = serde_json::json!([]);
         value["meta"]["preTokenBalances"] = serde_json::json!([{
             "accountIndex": 0,

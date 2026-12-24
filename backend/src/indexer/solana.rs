@@ -16,6 +16,7 @@ pub struct SolanaTokenTransfer {
     pub slot: u64,
     pub network: String,
     pub program: String,
+    pub instruction_type: String,
     pub source: String,
     pub destination: String,
     pub mint: Option<String>,
@@ -60,7 +61,10 @@ pub fn parse_token_transfers(transaction: &Value) -> Result<Vec<SolanaTokenTrans
         )?;
     }
 
-    if let Some(groups) = meta.get("innerInstructions").and_then(Value::as_array) {
+    if let Some(groups) = meta.get("innerInstructions").filter(|value| !value.is_null()) {
+        let groups = groups
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("invalid inner instructions"))?;
         for group in groups {
             let parent_index = group
                 .get("index")
@@ -262,6 +266,7 @@ fn parse_instruction(
         slot,
         network: "mainnet-beta".into(),
         program: program.unwrap_or_default().to_owned(),
+        instruction_type: instruction_type.unwrap_or_default().to_owned(),
         source: source.to_owned(),
         destination: destination.to_owned(),
         mint,

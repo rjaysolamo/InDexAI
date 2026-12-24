@@ -202,6 +202,29 @@ export type ChainLookup = {
   public_data: string;
 };
 export const getChains = () => request<ChainConnection[]>("/api/v1/chains");
+export type SolanaCoverageReport = {
+  chain: "solana";
+  cluster: string;
+  provider: string;
+  provider_configured: boolean;
+  scope: string;
+  completeness: "partial";
+  history_complete: false;
+  finalized_observations: number;
+  canonical_observations: number;
+  orphaned_observations: number;
+  observed_slot_range: { earliest: number; latest: number } | null;
+  unresolved_metadata_gaps: number;
+  resolved_metadata_gaps: number;
+  gaps: { status: string; resolved: boolean; count: number }[];
+  pagination_checkpoint: string | null;
+  limitations: string[];
+  generated_at: string;
+};
+export const getChainCoverage = (chain: string) =>
+  request<SolanaCoverageReport>(
+    `/api/v1/chains/${encodeURIComponent(chain)}/coverage`,
+  );
 export const getChainStatus = (chain: string) =>
   request<ChainStatus>(
     `/api/v1/chains/${encodeURIComponent(chain)}/status`,

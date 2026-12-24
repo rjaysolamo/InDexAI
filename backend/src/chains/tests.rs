@@ -901,7 +901,9 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
     });
     let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
 
-    assert!(adapters::append_solana_token_transfers(&mut lookup, &transaction, "mainnet-beta").is_err());
+    assert!(
+        adapters::append_solana_token_transfers(&mut lookup, &transaction, "mainnet-beta").is_err()
+    );
 
     let overflow = json!({
         "transaction": {"message": {"instructions": [{
@@ -914,7 +916,9 @@ fn solana_parsed_token_transfers_reject_malformed_raw_amounts() {
         }]}},
         "meta": {"err": null}
     });
-    assert!(adapters::append_solana_token_transfers(&mut lookup, &overflow, "mainnet-beta").is_err());
+    assert!(
+        adapters::append_solana_token_transfers(&mut lookup, &overflow, "mainnet-beta").is_err()
+    );
 }
 
 #[tokio::test]

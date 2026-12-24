@@ -258,10 +258,10 @@ mod tests {
         sqlx::query(
             "DELETE FROM solana_observations WHERE cluster = 'devnet' AND signature LIKE $1",
         )
-            .bind(format!("coverage-%-{suffix}"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        .bind(format!("coverage-%-{suffix}"))
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query("SELECT pg_advisory_unlock(712345678901)")
             .execute(&mut *connection)
             .await

@@ -141,8 +141,14 @@ mod tests {
     fn classifies_provider_gap_retry_policy() {
         assert_eq!(classify(StatusCode::NOT_FOUND), ("missing", true));
         assert_eq!(classify(StatusCode::GONE), ("pruned", false));
-        assert_eq!(classify(StatusCode::NOT_IMPLEMENTED), ("unsupported", false));
-        assert_eq!(classify(StatusCode::BAD_GATEWAY), ("provider_unavailable", true));
+        assert_eq!(
+            classify(StatusCode::NOT_IMPLEMENTED),
+            ("unsupported", false)
+        );
+        assert_eq!(
+            classify(StatusCode::BAD_GATEWAY),
+            ("provider_unavailable", true)
+        );
     }
 
     #[tokio::test]
@@ -152,21 +158,39 @@ mod tests {
         };
         let pool = sqlx::PgPool::connect(&database_url).await.unwrap();
         sqlx::raw_sql(include_str!("../../migrations/0001_solana_observations.sql"))
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(include_str!("../../migrations/0002_solana_metadata_gaps.sql"))
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let signature = format!("gap-test-{}", std::process::id());
-        record(&pool, "devnet", &signature, "rpc.example.test", StatusCode::NOT_FOUND)
-            .await.unwrap();
+        record(
+            &pool,
+            "devnet",
+            &signature,
+            "rpc.example.test",
+            StatusCode::NOT_FOUND,
+        )
+        .await
+        .unwrap();
         let first = get(&pool, "devnet", &signature).await.unwrap().unwrap();
         assert_eq!(first.status, "missing");
         assert!(first.retryable);
         assert_eq!(first.attempts, 1);
         assert!(first.next_retry_at.is_some());
 
-        record(&pool, "devnet", &signature, "rpc.example.test", StatusCode::BAD_GATEWAY)
-            .await.unwrap();
+        record(
+            &pool,
+            "devnet",
+            &signature,
+            "rpc.example.test",
+            StatusCode::BAD_GATEWAY,
+        )
+        .await
+        .unwrap();
         let retried = get(&pool, "devnet", &signature).await.unwrap().unwrap();
         assert_eq!(retried.status, "provider_unavailable");
         assert_eq!(retried.attempts, 2);
@@ -176,8 +200,13 @@ mod tests {
         assert!(resolved.resolved_at.is_some());
         assert!(resolved.next_retry_at.is_none());
 
-        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
-            .bind(&signature).execute(&pool).await.unwrap();
+        sqlx::query(
+            "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1",
+        )
+        .bind(&signature)
+        .execute(&pool)
+        .await
+        .unwrap();
         pool.close().await;
     }
 }

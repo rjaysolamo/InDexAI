@@ -372,8 +372,7 @@ mod tests {
             .await
             .unwrap();
 
-        static NEXT_ID: std::sync::atomic::AtomicU64 =
-            std::sync::atomic::AtomicU64::new(1);
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let signature = format!(
             "integration-{}-{}",
             std::process::id(),
@@ -473,5 +472,4 @@ mod tests {
         .await
         .unwrap();
     }
-
 }

@@ -442,9 +442,8 @@ pub(super) fn append_solana_token_transfers(
         return Ok(());
     }
 
-    let transfers =
-        crate::indexer::solana::parse_token_transfers(transaction, solana_cluster)
-            .map_err(|_| bad_provider())?;
+    let transfers = crate::indexer::solana::parse_token_transfers(transaction, solana_cluster)
+        .map_err(|_| bad_provider())?;
     let unresolved = transfers
         .iter()
         .filter(|transfer| transfer.mint.is_none() || transfer.decimals.is_none())
@@ -592,12 +591,7 @@ async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Valu
     Err(missing())
 }
 
-async fn solana(
-    kind: &str,
-    target: &str,
-    p: &Provider,
-    solana_cluster: &str,
-) -> Result<Lookup> {
+async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) -> Result<Lookup> {
     const COMMITMENT: &str = "finalized";
 
     if kind == "address" {

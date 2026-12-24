@@ -592,7 +592,12 @@ async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Valu
     Err(missing())
 }
 
-async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) -> Result<Lookup> {
+async fn solana(
+    kind: &str,
+    target: &str,
+    p: &Provider,
+    solana_cluster: &str,
+) -> Result<Lookup> {
     const COMMITMENT: &str = "finalized";
 
     if kind == "address" {

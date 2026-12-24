@@ -28,9 +28,15 @@ pub async fn status(chain: Chain, provider: &Provider) -> Result<String> {
     scalar(&value)
 }
 
-pub async fn lookup(chain: Chain, kind: &str, target: &str, provider: &Provider) -> Result<Lookup> {
+pub(super) async fn lookup_with_cluster(
+    chain: Chain,
+    kind: &str,
+    target: &str,
+    provider: &Provider,
+    solana_cluster: &str,
+) -> Result<Lookup> {
     match chain {
-        Chain::Solana => solana(kind, target, provider).await,
+        Chain::Solana => solana(kind, target, provider, solana_cluster).await,
         Chain::Bitcoin => bitcoin(kind, target, provider).await,
         Chain::Zcash => zcash(kind, target, provider).await,
         Chain::Monero => monero(kind, target, provider).await,
@@ -416,6 +422,7 @@ fn token_metadata_source(
 pub(super) fn append_solana_token_transfers(
     result: &mut Lookup,
     transaction: &Value,
+    solana_cluster: &str,
 ) -> Result<()> {
     let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
         return Ok(());
@@ -431,8 +438,8 @@ pub(super) fn append_solana_token_transfers(
         return Ok(());
     }
 
-    let transfers =
-        crate::indexer::solana::parse_token_transfers(transaction).map_err(|_| bad_provider())?;
+    let transfers = crate::indexer::solana::parse_token_transfers(transaction, solana_cluster)
+        .map_err(|_| bad_provider())?;
     let unresolved = transfers
         .iter()
         .filter(|transfer| transfer.mint.is_none() || transfer.decimals.is_none())
@@ -449,9 +456,10 @@ pub(super) fn append_solana_token_transfers(
         result.field(
             "Executed SPL token instruction",
             format!(
-                "{} {}; {location}; source {}; destination {}; mint {}; raw amount {}; decimals {}; mint source {}; decimals source {}",
+                "{} {}; network {}; {location}; source {}; destination {}; mint {}; raw amount {}; decimals {}; mint source {}; decimals source {}",
                 transfer.program,
                 transfer.instruction_type,
+                transfer.network,
                 transfer.source,
                 transfer.destination,
                 transfer.mint.as_deref().unwrap_or("unavailable"),
@@ -579,7 +587,7 @@ async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Valu
     Err(missing())
 }
 
-async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
+async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) -> Result<Lookup> {
     const COMMITMENT: &str = "finalized";
 
     if kind == "address" {
@@ -692,7 +700,8 @@ async fn solana(kind: &str, target: &str, p: &Provider) -> Result<Lookup> {
     append_solana_account_lifecycle(&mut result, &data).map_err(|_| malformed_provider())?;
     append_solana_native_transfers(&mut result, &data).map_err(|_| malformed_provider())?;
     append_solana_token_balance_changes(&mut result, &data).map_err(|_| malformed_provider())?;
-    append_solana_token_transfers(&mut result, &data).map_err(|_| malformed_provider())?;
+    append_solana_token_transfers(&mut result, &data, solana_cluster)
+        .map_err(|_| malformed_provider())?;
     Ok(result)
 }
 

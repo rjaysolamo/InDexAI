@@ -136,8 +136,14 @@ impl Connections {
             };
 
             for gap in gaps {
-                match adapters::lookup(Chain::Solana, "transaction", &gap.signature, &provider)
-                    .await
+                match adapters::lookup_with_cluster(
+                    Chain::Solana,
+                    "transaction",
+                    &gap.signature,
+                    &provider,
+                    &cluster,
+                )
+                .await
                 {
                     Ok(result) => {
                         if let Err(error) =
@@ -328,7 +334,15 @@ async fn lookup(
             "Invalid address or transaction identifier for this chain.".into(),
         ));
     }
-    let mut result = match adapters::lookup(chain, &kind, &target, state.provider(chain)).await {
+    let mut result = match adapters::lookup_with_cluster(
+        chain,
+        &kind,
+        &target,
+        state.provider(chain),
+        &state.solana_cluster,
+    )
+    .await
+    {
         Ok(result) => {
             if chain == Chain::Solana
                 && kind == "transaction"

@@ -1,4 +1,4 @@
-use super::{Chain, Result, bad_provider, missing};
+use super::{Chain, Result, bad_provider, malformed_provider, missing};
 use crate::api::error::ApiError;
 use axum::http::StatusCode;
 use reqwest::{Client, Method};
@@ -78,7 +78,23 @@ impl Provider {
             )
             .await?;
         let status = response.status();
-        let body: Value = response.json().await.map_err(|_| bad_provider())?;
+        let body: Value = response.json().await.map_err(|_| malformed_provider())?;
+        if !status.is_success() {
+            return Err(bad_provider());
+        }
+        if !body.is_object() {
+            return Err(malformed_provider());
+        }
+        if let Some(error) = body.get("error").filter(|value| !value.is_null())
+            && (!error.is_object()
+                || error.get("code").and_then(Value::as_i64).is_none()
+                || error.get("message").and_then(Value::as_str).is_none())
+        {
+            return Err(malformed_provider());
+        }
+        if body.get("error").is_none() && body.get("result").is_none() {
+            return Err(malformed_provider());
+        }
         if !body["error"].is_null() {
             if method == "getTransaction" {
                 match body["error"]["code"].as_i64() {
@@ -117,9 +133,6 @@ impl Provider {
             }
             return Err(bad_provider());
         }
-        if !status.is_success() {
-            return Err(bad_provider());
-        }
-        body.get("result").cloned().ok_or_else(bad_provider)
+        body.get("result").cloned().ok_or_else(malformed_provider)
     }
 }

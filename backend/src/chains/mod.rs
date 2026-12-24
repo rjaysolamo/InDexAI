@@ -155,7 +155,7 @@ impl Connections {
                     }
                     Err(error) => {
                         if let Err(persist_error) =
-                            crate::indexer::solana_metadata_gaps::record(
+                            crate::indexer::solana_metadata_gaps::record_retry_failure(
                                 &pool,
                                 &gap.cluster,
                                 &gap.signature,

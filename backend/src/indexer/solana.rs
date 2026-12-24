@@ -1,6 +1,14 @@
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenMetadataSource {
+    Instruction,
+    TransactionTokenBalances,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SolanaTokenTransfer {
@@ -11,8 +19,10 @@ pub struct SolanaTokenTransfer {
     pub source: String,
     pub destination: String,
     pub mint: Option<String>,
+    pub mint_source: Option<TokenMetadataSource>,
     pub amount: String,
     pub decimals: Option<u8>,
+    pub decimals_source: Option<TokenMetadataSource>,
     pub instruction_index: usize,
     pub inner_instruction_index: Option<usize>,
 }
@@ -73,7 +83,119 @@ pub fn parse_token_transfers(transaction: &Value) -> Result<Vec<SolanaTokenTrans
             }
         }
     }
+    resolve_token_balance_metadata(transaction, &mut transfers)?;
     Ok(transfers)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TokenAccountMetadata {
+    mint: String,
+    decimals: u8,
+}
+
+fn resolve_token_balance_metadata(
+    transaction: &Value,
+    transfers: &mut [SolanaTokenTransfer],
+) -> Result<()> {
+    let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
+        return Ok(());
+    };
+    let Some(account_keys) = transaction
+        .pointer("/transaction/message/accountKeys")
+        .and_then(Value::as_array)
+    else {
+        return Ok(());
+    };
+
+    let mut account_indices = BTreeMap::new();
+    for (index, key) in account_keys.iter().enumerate() {
+        let address = key
+            .as_str()
+            .or_else(|| key.get("pubkey").and_then(Value::as_str))
+            .filter(|address| !address.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("invalid Solana account key"))?;
+        if account_indices.insert(address, index).is_some() {
+            anyhow::bail!("duplicate Solana account key");
+        }
+    }
+
+    let mut token_accounts = BTreeMap::new();
+    for field in ["preTokenBalances", "postTokenBalances"] {
+        let Some(value) = meta.get(field) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        let entries = value
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("invalid Solana token balance metadata"))?;
+        for entry in entries {
+            let account_index = entry
+                .get("accountIndex")
+                .and_then(Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok())
+                .filter(|index| *index < account_keys.len())
+                .ok_or_else(|| anyhow::anyhow!("invalid token account index"))?;
+            let mint = entry
+                .get("mint")
+                .and_then(Value::as_str)
+                .filter(|mint| !mint.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("missing token balance mint"))?;
+            let decimals = entry
+                .pointer("/uiTokenAmount/decimals")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .ok_or_else(|| anyhow::anyhow!("invalid token balance decimals"))?;
+            let metadata = TokenAccountMetadata {
+                mint: mint.to_owned(),
+                decimals,
+            };
+            if token_accounts
+                .insert(account_index, metadata.clone())
+                .is_some_and(|previous| previous != metadata)
+            {
+                anyhow::bail!("conflicting token account metadata");
+            }
+        }
+    }
+
+    for transfer in transfers {
+        let source_metadata = account_indices
+            .get(transfer.source.as_str())
+            .and_then(|index| token_accounts.get(index));
+        let destination_metadata = account_indices
+            .get(transfer.destination.as_str())
+            .and_then(|index| token_accounts.get(index));
+        if source_metadata
+            .zip(destination_metadata)
+            .is_some_and(|(source, destination)| source != destination)
+        {
+            anyhow::bail!("SPL transfer token accounts have conflicting metadata");
+        }
+        let Some(metadata) = source_metadata.or(destination_metadata) else {
+            continue;
+        };
+        if transfer
+            .mint
+            .as_ref()
+            .is_some_and(|mint| mint != &metadata.mint)
+            || transfer
+                .decimals
+                .is_some_and(|decimals| decimals != metadata.decimals)
+        {
+            anyhow::bail!("SPL instruction conflicts with token balance metadata");
+        }
+        if transfer.mint.is_none() {
+            transfer.mint = Some(metadata.mint.clone());
+            transfer.mint_source = Some(TokenMetadataSource::TransactionTokenBalances);
+        }
+        if transfer.decimals.is_none() {
+            transfer.decimals = Some(metadata.decimals);
+            transfer.decimals_source = Some(TokenMetadataSource::TransactionTokenBalances);
+        }
+    }
+    Ok(())
 }
 
 fn parse_instruction(
@@ -101,7 +223,8 @@ fn parse_instruction(
         .ok_or_else(|| anyhow::anyhow!("invalid parsed SPL transfer info"))?;
     let source = required_string(info, "source")?;
     let destination = required_string(info, "destination")?;
-    let (amount, mint, decimals) = if instruction_type == Some("transferChecked") {
+    let (amount, mint, decimals, mint_source, decimals_source) =
+        if instruction_type == Some("transferChecked") {
         let token_amount = info
             .get("tokenAmount")
             .filter(|value| value.is_object())
@@ -115,6 +238,8 @@ fn parse_instruction(
             required_digits(token_amount, "amount")?,
             Some(required_string(info, "mint")?.to_owned()),
             Some(decimals),
+            Some(TokenMetadataSource::Instruction),
+            Some(TokenMetadataSource::Instruction),
         )
     } else {
         let mint = match info.get("mint") {
@@ -122,7 +247,14 @@ fn parse_instruction(
             Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
             _ => anyhow::bail!("invalid SPL transfer mint"),
         };
-        (required_digits(info, "amount")?, mint, None)
+        let mint_source = mint.as_ref().map(|_| TokenMetadataSource::Instruction);
+        (
+            required_digits(info, "amount")?,
+            mint,
+            None,
+            mint_source,
+            None,
+        )
     };
 
     transfers.push(SolanaTokenTransfer {
@@ -133,8 +265,10 @@ fn parse_instruction(
         source: source.to_owned(),
         destination: destination.to_owned(),
         mint,
+        mint_source,
         amount,
         decimals,
+        decimals_source,
         instruction_index,
         inner_instruction_index,
     });

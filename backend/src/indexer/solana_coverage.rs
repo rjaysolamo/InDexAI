@@ -62,10 +62,7 @@ pub async fn report(
         unresolved_metadata_gaps,
         resolved_metadata_gaps,
         generated_at,
-    ) = sqlx::query_as::<
-        _,
-        (i64, i64, i64, Option<i64>, Option<i64>, i64, i64, String),
-    >(
+    ) = sqlx::query_as::<_, (i64, i64, i64, Option<i64>, Option<i64>, i64, i64, String)>(
         "SELECT
             (SELECT COUNT(*) FROM solana_observations
              WHERE cluster = $1 AND status = 'canonical' AND commitment = 'finalized'),
@@ -109,9 +106,9 @@ pub async fn report(
         finalized_observations,
         canonical_observations,
         orphaned_observations,
-        observed_slot_range: earliest_slot.zip(latest_slot).map(|(earliest, latest)| {
-            SlotRange { earliest, latest }
-        }),
+        observed_slot_range: earliest_slot
+            .zip(latest_slot)
+            .map(|(earliest, latest)| SlotRange { earliest, latest }),
         unresolved_metadata_gaps,
         resolved_metadata_gaps,
         gaps: gap_rows
@@ -174,9 +171,24 @@ mod tests {
 
         let suffix = std::process::id().to_string();
         for (signature, slot, commitment, status) in [
-            (format!("coverage-a-{suffix}"), 100_i64, "finalized", "canonical"),
-            (format!("coverage-b-{suffix}"), 110_i64, "finalized", "canonical"),
-            (format!("coverage-c-{suffix}"), 105_i64, "confirmed", "orphaned"),
+            (
+                format!("coverage-a-{suffix}"),
+                100_i64,
+                "finalized",
+                "canonical",
+            ),
+            (
+                format!("coverage-b-{suffix}"),
+                110_i64,
+                "finalized",
+                "canonical",
+            ),
+            (
+                format!("coverage-c-{suffix}"),
+                105_i64,
+                "confirmed",
+                "orphaned",
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO solana_observations
@@ -236,12 +248,16 @@ mod tests {
         assert!(!report.history_complete);
         assert!(report.pagination_checkpoint.is_none());
 
-        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature LIKE $1")
+        sqlx::query(
+            "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature LIKE $1",
+        )
             .bind(format!("coverage-%-{suffix}"))
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("DELETE FROM solana_observations WHERE cluster = 'devnet' AND signature LIKE $1")
+        sqlx::query(
+            "DELETE FROM solana_observations WHERE cluster = 'devnet' AND signature LIKE $1",
+        )
             .bind(format!("coverage-%-{suffix}"))
             .execute(&pool)
             .await

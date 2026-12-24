@@ -251,16 +251,12 @@ async fn lookup(
         Ok(result) => {
             if chain == Chain::Solana && kind == "transaction" {
                 if let Some(pool) = &state.pool {
-                    if crate::indexer::solana_metadata_gaps::resolve(
+                    let _ = crate::indexer::solana_metadata_gaps::resolve(
                         pool,
                         &state.solana_cluster,
                         &target,
                     )
-                    .await
-                    .is_err()
-                    {
-                        // A successful provider response remains usable even if gap cleanup fails.
-                    }
+                    .await;
                 }
             }
             result

@@ -802,3 +802,25 @@ async fn finalized_blockhash_uses_finalized_get_block_and_safe_provider_identity
 
     task.abort();
 }
+
+
+#[test]
+fn solana_finality_observation_is_exposed_in_lookup_json() {
+    let mut lookup = Lookup::new(Chain::Solana, "transaction", "signature", json!({}));
+    lookup.solana_observation = Some(SolanaObservationSummary {
+        cluster: "devnet".into(),
+        signature: "signature".into(),
+        slot: 42,
+        blockhash: "blockhash".into(),
+        provider: "rpc.example.test".into(),
+        commitment: "finalized".into(),
+        status: "canonical".into(),
+        revision: 2,
+    });
+
+    let response = serde_json::to_value(lookup).unwrap();
+    assert_eq!(response["solana_observation"]["cluster"], "devnet");
+    assert_eq!(response["solana_observation"]["commitment"], "finalized");
+    assert_eq!(response["solana_observation"]["status"], "canonical");
+    assert_eq!(response["solana_observation"]["revision"], 2);
+}

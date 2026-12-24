@@ -251,10 +251,10 @@ mod tests {
         sqlx::query(
             "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature LIKE $1",
         )
-            .bind(format!("coverage-%-{suffix}"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        .bind(format!("coverage-%-{suffix}"))
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query(
             "DELETE FROM solana_observations WHERE cluster = 'devnet' AND signature LIKE $1",
         )

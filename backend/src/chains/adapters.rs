@@ -426,6 +426,7 @@ fn token_metadata_source(
 pub(super) fn append_solana_token_transfers(
     result: &mut Lookup,
     transaction: &Value,
+    solana_cluster: &str,
 ) -> Result<()> {
     let Some(meta) = transaction.get("meta").filter(|value| value.is_object()) else {
         return Ok(());
@@ -442,7 +443,8 @@ pub(super) fn append_solana_token_transfers(
     }
 
     let transfers =
-        crate::indexer::solana::parse_token_transfers(transaction, solana_cluster)\n            .map_err(|_| bad_provider())?;
+        crate::indexer::solana::parse_token_transfers(transaction, solana_cluster)
+            .map_err(|_| bad_provider())?;
     let unresolved = transfers
         .iter()
         .filter(|transfer| transfer.mint.is_none() || transfer.decimals.is_none())
@@ -459,9 +461,10 @@ pub(super) fn append_solana_token_transfers(
         result.field(
             "Executed SPL token instruction",
             format!(
-                "{} {}; {location}; source {}; destination {}; mint {}; raw amount {}; decimals {}; mint source {}; decimals source {}",
+                "{} {}; network {}; {location}; source {}; destination {}; mint {}; raw amount {}; decimals {}; mint source {}; decimals source {}",
                 transfer.program,
                 transfer.instruction_type,
+                transfer.network,
                 transfer.source,
                 transfer.destination,
                 transfer.mint.as_deref().unwrap_or("unavailable"),

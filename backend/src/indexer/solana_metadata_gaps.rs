@@ -326,10 +326,12 @@ mod tests {
             .unwrap();
         assert_eq!(claimed.len(), 1);
         assert_eq!(claimed[0].signature, signature);
-        assert!(claim_due(&pool, "devnet", "rpc.example.test", 10)
-            .await
-            .unwrap()
-            .is_empty());
+        assert!(
+            claim_due(&pool, "devnet", "rpc.example.test", 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
         record_retry_failure(
             &pool,

@@ -256,30 +256,32 @@ async fn lookup(
     }
     let mut result = match adapters::lookup(chain, &kind, &target, state.provider(chain)).await {
         Ok(result) => {
-            if chain == Chain::Solana && kind == "transaction" {
-                if let Some(pool) = &state.pool {
-                    let _ = crate::indexer::solana_metadata_gaps::resolve(
-                        pool,
-                        &state.solana_cluster,
-                        &target,
-                    )
-                    .await;
-                }
+            if chain == Chain::Solana
+                && kind == "transaction"
+                && let Some(pool) = &state.pool
+            {
+                let _ = crate::indexer::solana_metadata_gaps::resolve(
+                    pool,
+                    &state.solana_cluster,
+                    &target,
+                )
+                .await;
             }
             result
         }
         Err(error) => {
-            if chain == Chain::Solana && kind == "transaction" {
-                if let Some(pool) = &state.pool {
-                    let _ = crate::indexer::solana_metadata_gaps::record(
-                        pool,
-                        &state.solana_cluster,
-                        &target,
-                        &state.provider(Chain::Solana).source(),
-                        error.0,
-                    )
-                    .await;
-                }
+            if chain == Chain::Solana
+                && kind == "transaction"
+                && let Some(pool) = &state.pool
+            {
+                let _ = crate::indexer::solana_metadata_gaps::record(
+                    pool,
+                    &state.solana_cluster,
+                    &target,
+                    &state.provider(Chain::Solana).source(),
+                    error.0,
+                )
+                .await;
             }
             return Err(error);
         }

@@ -25,7 +25,7 @@ pub struct SolanaMetadataGap {
     pub next_retry_at: Option<String>,
     pub resolved_at: Option<String>,
     pub last_http_status: i16,
-    pub recovered_metadata: Option<String>,
+    pub recovered_metadata: Option<serde_json::Value>,
 }
 
 fn classify(status: StatusCode, malformed: bool) -> (&'static str, bool) {
@@ -189,12 +189,12 @@ pub async fn get(
             Option<String>,
             Option<String>,
             i16,
-            Option<String>,
+            Option<serde_json::Value>,
         ),
     >(
         "SELECT cluster, signature, provider, status, retryable, attempts,
          first_seen_at::text, last_seen_at::text, next_retry_at::text, resolved_at::text,
-         last_http_status, recovered_metadata::text
+         last_http_status, recovered_metadata
          FROM solana_metadata_gaps WHERE cluster = $1 AND signature = $2",
     )
     .bind(cluster)

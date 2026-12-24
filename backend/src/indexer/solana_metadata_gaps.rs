@@ -56,11 +56,11 @@ pub async fn record(
          CASE WHEN $5 THEN NOW() + INTERVAL '1 minute' ELSE NULL END) \
          ON CONFLICT (cluster, signature) DO UPDATE SET \
          provider = EXCLUDED.provider, status = EXCLUDED.status, \
-         retryable = EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < 8, \
+         retryable = EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < $7, \
          attempts = solana_metadata_gaps.attempts + 1, last_seen_at = NOW(), \
          last_http_status = EXCLUDED.last_http_status, resolved_at = NULL, \
          recovered_metadata = NULL, next_retry_at = CASE \
-         WHEN EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < 8 THEN \
+         WHEN EXCLUDED.retryable AND solana_metadata_gaps.attempts + 1 < $7 THEN \
          NOW() + make_interval(secs => LEAST(3600, 60 * \
          power(2, LEAST(solana_metadata_gaps.attempts, 5))::int)) ELSE NULL END",
     )
@@ -70,6 +70,7 @@ pub async fn record(
     .bind(status)
     .bind(retryable)
     .bind(http_status.as_u16() as i16)
+    .bind(MAX_ATTEMPTS)
     .execute(pool)
     .await?;
     Ok(())

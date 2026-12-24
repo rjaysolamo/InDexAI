@@ -250,7 +250,7 @@ mod tests {
             .execute(&mut *connection)
             .await
             .unwrap();
+        drop(connection);
         pool.close().await;
     }
-
 }

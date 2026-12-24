@@ -55,8 +55,8 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
     )?;
 
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT blockhash, commitment, status FROM solana_observations \
+    let current = sqlx::query_as::<_, (i64, String, String, String)>(
+        "SELECT slot, blockhash, commitment, status FROM solana_observations \
          WHERE cluster = $1 AND signature = $2 AND (status = 'canonical' OR blockhash = $3) \
          ORDER BY (status = 'canonical') DESC LIMIT 1 FOR UPDATE",
     )
@@ -66,9 +66,12 @@ pub async fn record(pool: &PgPool, observation: &SolanaObservation) -> Result<bo
     .fetch_optional(&mut *tx)
     .await?;
 
-    if let Some((blockhash, commitment, status)) = current {
+    if let Some((slot, blockhash, commitment, status)) = current {
         if blockhash != observation.blockhash {
             bail!("Solana fork conflict: use replace_fork to change the canonical blockhash");
+        }
+        if slot != observation.slot {
+            bail!("Solana observation slot conflicts with the stored blockhash");
         }
         if status == "orphaned" {
             bail!("orphaned Solana observations cannot be promoted");
@@ -208,8 +211,8 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
         &observation.commitment,
     )?;
     let mut tx = pool.begin().await?;
-    let current = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT blockhash, commitment, status FROM solana_observations \
+    let current = sqlx::query_as::<_, (i64, String, String, String)>(
+        "SELECT slot, blockhash, commitment, status FROM solana_observations \
          WHERE cluster = $1 AND signature = $2 AND status = 'canonical' FOR UPDATE",
     )
     .bind(&observation.cluster)
@@ -217,8 +220,11 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
     .fetch_optional(&mut *tx)
     .await?;
 
-    if let Some((blockhash, commitment, _)) = current {
+    if let Some((slot, blockhash, commitment, _)) = current {
         if blockhash == observation.blockhash {
+            if slot != observation.slot {
+                bail!("Solana observation slot conflicts with the stored blockhash");
+            }
             if commitment_rank(&observation.commitment).unwrap_or(0)
                 <= commitment_rank(&commitment).unwrap_or(0)
             {
@@ -275,8 +281,8 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
         .await?;
     }
 
-    let previous = sqlx::query_as::<_, (String,)>(
-        "SELECT status FROM solana_observations \
+    let previous = sqlx::query_as::<_, (i64, String)>(
+        "SELECT slot, status FROM solana_observations \
          WHERE cluster = $1 AND signature = $2 AND blockhash = $3 FOR UPDATE",
     )
     .bind(&observation.cluster)
@@ -285,7 +291,10 @@ pub async fn replace_fork(pool: &PgPool, observation: &SolanaObservation) -> Res
     .fetch_optional(&mut *tx)
     .await?;
 
-    if previous.is_some() {
+    if let Some((slot, _)) = previous {
+        if slot != observation.slot {
+            bail!("Solana observation slot conflicts with the stored blockhash");
+        }
         sqlx::query(
             "UPDATE solana_observations SET slot = $4, provider = $5, commitment = $6, \
              status = 'canonical', observed_at = NOW(), finalized_at = \
@@ -393,6 +402,17 @@ mod tests {
 
         let processed = make_observation("block-a", "processed");
         assert!(record(&pool, &processed).await.unwrap());
+        assert!(
+            record(
+                &pool,
+                &SolanaObservation {
+                    slot: 43,
+                    ..processed.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
         assert!(!record(&pool, &processed).await.unwrap());
         assert!(
             record(&pool, &make_observation("block-a", "confirmed"))
@@ -407,7 +427,30 @@ mod tests {
 
         let replacement = make_observation("block-b", "finalized");
         assert!(replace_fork(&pool, &replacement).await.unwrap());
+        assert!(
+            replace_fork(
+                &pool,
+                &SolanaObservation {
+                    slot: 43,
+                    ..replacement.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
         assert!(!replace_fork(&pool, &replacement).await.unwrap());
+        assert!(
+            replace_fork(
+                &pool,
+                &SolanaObservation {
+                    blockhash: "block-a".into(),
+                    slot: 43,
+                    ..replacement.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
         assert!(record(&pool, &processed).await.is_err());
 
         let previous = sqlx::query_as::<_, (String, i64)>(

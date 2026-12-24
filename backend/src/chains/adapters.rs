@@ -687,9 +687,12 @@ async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) ->
         Some(_) => "Failed",
         None => "Execution status unavailable",
     };
-    let fee_lamports = data["meta"]["fee"].as_u64();
-    let fee = fee_lamports
-        .map(|lamports| amount(&json!(lamports.to_string()), 9, "SOL"))
+    let fee = data["meta"]["fee"]
+        .as_u64()
+        .map(|lamports| {
+            amount(&json!(lamports.to_string()), 9, "SOL")
+                .map(|display| (lamports, display))
+        })
         .transpose()
         .map_err(|_| malformed_provider())?;
     let mut result = Lookup::new(Chain::Solana, kind, target, data.clone());
@@ -736,10 +739,10 @@ async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) ->
             missing_metadata.join(", ")
         ));
     }
-    if let Some(fee) = fee {
+    if let Some((lamports, fee)) = fee {
         result.field(
             "Transaction fee",
-            format!("{fee} ({} lamports)", fee_lamports.unwrap_or_default()),
+            format!("{fee} ({lamports} lamports)"),
         );
         result.notices.push(
             "The transaction fee is a network charge paid by the fee payer; it is separate from transfer instructions and account lifecycle funding."

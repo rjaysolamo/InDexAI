@@ -355,7 +355,9 @@ mod tests {
         let transfers = parse_token_transfers(&transaction()).expect("valid fixture");
         assert_eq!(transfers.len(), 2);
         assert_eq!(transfers[0].amount, "2500000");
+        assert_eq!(transfers[0].mint_source, Some(TokenMetadataSource::Instruction));
         assert_eq!(transfers[0].decimals, Some(6));
+        assert_eq!(transfers[0].decimals_source, Some(TokenMetadataSource::Instruction));
         assert_eq!(transfers[1].amount, "7");
         assert_eq!(transfers[1].mint, None);
         assert_eq!(transfers[1].mint_source, None);

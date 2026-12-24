@@ -364,7 +364,8 @@ mod tests {
 
     #[test]
     fn parses_outer_and_inner_token_transfers_without_float_conversion() {
-        let transfers = parse_token_transfers(&transaction(), "mainnet-beta").expect("valid fixture");
+        let transfers =
+            parse_token_transfers(&transaction(), "mainnet-beta").expect("valid fixture");
         assert_eq!(transfers.len(), 2);
         assert_eq!(transfers[0].amount, "2500000");
         assert_eq!(
@@ -415,7 +416,8 @@ mod tests {
         value["transaction"]["message"]["instructions"][0]["parsed"]["info"]["tokenAmount"] =
             serde_json::json!({"amount": "18446744073709551615", "decimals": 0});
 
-        let transfers = parse_token_transfers(&value, "mainnet-beta").expect("valid u64 token amount");
+        let transfers =
+            parse_token_transfers(&value, "mainnet-beta").expect("valid u64 token amount");
         assert_eq!(transfers[0].amount, "18446744073709551615");
         assert_eq!(transfers[0].decimals, Some(0));
     }
@@ -447,7 +449,8 @@ mod tests {
             "uiTokenAmount": {"amount": "323456989", "decimals": 9}
         }]);
 
-        let transfers = parse_token_transfers(&value, "mainnet-beta").expect("token balance metadata");
+        let transfers =
+            parse_token_transfers(&value, "mainnet-beta").expect("token balance metadata");
         assert_eq!(transfers.len(), 1);
         assert_eq!(transfers[0].mint.as_deref(), Some("mint-address"));
         assert_eq!(transfers[0].decimals, Some(9));

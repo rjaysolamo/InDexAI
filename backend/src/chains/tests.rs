@@ -296,8 +296,11 @@ async fn solana_transaction_retries_transient_provider_failures_and_supports_v1(
 async fn solana_delayed_transaction_response_recovers_after_null_result() {
     let success = json!({"result": {
         "slot": 123,
-        "meta": {"err": null, "fee": 5000},
-        "transaction": {"message": {"accountKeys": ["FeePayer"], "instructions": []}}
+        "meta": {"err": null, "fee": 5000, "preTokenBalances": [], "postTokenBalances": []},
+        "transaction": {
+            "signatures": ["1".repeat(64)],
+            "message": {"accountKeys": ["FeePayer"], "instructions": []}
+        }
     }});
     let (provider, state, task) = start_mock(Mock {
         response_sequence: Arc::new(Mutex::new(vec![

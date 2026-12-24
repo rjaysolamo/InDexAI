@@ -401,77 +401,14 @@ pub(super) fn append_solana_native_transfers(
     Ok(())
 }
 
-fn append_solana_token_instruction(
-    result: &mut Lookup,
-    instruction: &Value,
-    location: &str,
-) -> Result<()> {
-    let Some(parsed) = instruction.get("parsed") else {
-        return Ok(());
-    };
-    let program = instruction["program"].as_str().ok_or_else(bad_provider)?;
-    if !["spl-token", "spl-token-2022"].contains(&program) {
-        return Ok(());
+fn token_metadata_source(source: Option<crate::indexer::solana::TokenMetadataSource>) -> &'static str {
+    match source {
+        Some(crate::indexer::solana::TokenMetadataSource::Instruction) => "instruction",
+        Some(crate::indexer::solana::TokenMetadataSource::TransactionTokenBalances) => {
+            "transaction token balances"
+        }
+        None => "unavailable",
     }
-    let instruction_type = parsed["type"].as_str().ok_or_else(bad_provider)?;
-    if !["transfer", "transferChecked"].contains(&instruction_type) {
-        return Ok(());
-    }
-    let info = parsed
-        .get("info")
-        .filter(|value| value.is_object())
-        .ok_or_else(bad_provider)?;
-    let source = info["source"].as_str().ok_or_else(bad_provider)?;
-    let destination = info["destination"].as_str().ok_or_else(bad_provider)?;
-    let (raw_amount, mint, decimals) = if instruction_type == "transferChecked" {
-        let token_amount = info
-            .get("tokenAmount")
-            .filter(|value| value.is_object())
-            .ok_or_else(bad_provider)?;
-        let raw_amount = token_amount["amount"]
-            .as_str()
-            .ok_or_else(bad_provider)?
-            .to_owned();
-        let decimals = token_amount["decimals"]
-            .as_u64()
-            .filter(|value| *value <= u64::from(u8::MAX))
-            .ok_or_else(bad_provider)?;
-        (
-            raw_amount,
-            Some(
-                info["mint"]
-                    .as_str()
-                    .filter(|mint| !mint.is_empty())
-                    .ok_or_else(bad_provider)?
-                    .to_owned(),
-            ),
-            Some(decimals),
-        )
-    } else {
-        let mint = match info.get("mint") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
-            _ => return Err(bad_provider()),
-        };
-        (
-            info["amount"].as_str().ok_or_else(bad_provider)?.to_owned(),
-            mint,
-            None,
-        )
-    };
-    if raw_amount.parse::<u64>().is_err() {
-        return Err(bad_provider());
-    }
-
-    result.field(
-        "Executed SPL token instruction",
-        format!(
-            "{program} {instruction_type}; {location}; source {source}; destination {destination}; mint {}; raw amount {raw_amount}; decimals {}",
-            mint.as_deref().unwrap_or("unavailable"),
-            decimals.map_or_else(|| "unavailable".into(), |value| value.to_string())
-        ),
-    );
-    Ok(())
 }
 
 pub(super) fn append_solana_token_transfers(
@@ -485,48 +422,57 @@ pub(super) fn append_solana_token_transfers(
     if !meta.get("err").is_some_and(Value::is_null) {
         return Ok(());
     }
-    let Some(instructions) = transaction
-        .get("transaction")
-        .and_then(|value| value.get("message"))
-        .and_then(|value| value.get("instructions"))
-    else {
-        return Ok(());
-    };
-    let instructions = rows(instructions)?;
-    let mut transfers = 0;
-    for (index, instruction) in instructions.iter().enumerate() {
-        let before = result.fields.len();
-        append_solana_token_instruction(result, instruction, &format!("instruction {index}"))?;
-        if result.fields.len() > before {
-            transfers += 1;
-        }
-    }
-
-    if let Some(groups) = meta
-        .get("innerInstructions")
-        .filter(|value| !value.is_null())
+    if !transaction
+        .pointer("/transaction/message/instructions")
+        .is_some_and(Value::is_array)
     {
-        for group in rows(groups)? {
-            let parent_index = group["index"].as_u64().ok_or_else(bad_provider)?;
-            for (inner_index, instruction) in rows(&group["instructions"])?.iter().enumerate() {
-                let before = result.fields.len();
-                append_solana_token_instruction(
-                    result,
-                    instruction,
-                    &format!("inner instruction {parent_index}:{inner_index}"),
-                )?;
-                if result.fields.len() > before {
-                    transfers += 1;
-                }
-            }
-        }
+        return Ok(());
     }
 
-    if transfers > 0 {
+    let transfers = crate::indexer::solana::parse_token_transfers(transaction)
+        .map_err(|_| bad_provider())?;
+    let unresolved = transfers
+        .iter()
+        .filter(|transfer| transfer.mint.is_none() || transfer.decimals.is_none())
+        .count();
+
+    for transfer in &transfers {
+        let location = match transfer.inner_instruction_index {
+            Some(inner_index) => format!(
+                "inner instruction {}:{inner_index}",
+                transfer.instruction_index
+            ),
+            None => format!("instruction {}", transfer.instruction_index),
+        };
+        result.field(
+            "Executed SPL token instruction",
+            format!(
+                "{} {}; {location}; source {}; destination {}; mint {}; raw amount {}; decimals {}; mint source {}; decimals source {}",
+                transfer.program,
+                transfer.instruction_type,
+                transfer.source,
+                transfer.destination,
+                transfer.mint.as_deref().unwrap_or("unavailable"),
+                transfer.amount,
+                transfer
+                    .decimals
+                    .map_or_else(|| "unavailable".into(), |value| value.to_string()),
+                token_metadata_source(transfer.mint_source),
+                token_metadata_source(transfer.decimals_source),
+            ),
+        );
+    }
+
+    if !transfers.is_empty() {
         result.notices.push(
             "Parsed SPL Token and Token-2022 instructions are instruction-level evidence. Raw amounts are base units; transfer instructions are shown only for successful transactions."
                 .into(),
         );
+    }
+    if unresolved > 0 {
+        result.notices.push(format!(
+            "{unresolved} SPL token transfer(s) have incomplete mint or decimal metadata. Missing values were not inferred from symbols, names, logos, or floating-point amounts."
+        ));
     }
     Ok(())
 }

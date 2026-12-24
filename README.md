@@ -65,6 +65,7 @@ Current development includes:
 * Solana mint and decimal resolution from instruction and transaction token-balance evidence, with unresolved metadata disclosed
 * Solana token transfer evidence includes the configured cluster instead of assuming mainnet-beta
 * Solana transaction details classify account creation funding, token-account closure refunds when balance evidence is available, and transaction fees separately from ordinary transfers
+* Solana coverage reports summarize persisted finalized observations and recorded metadata gaps while explicitly marking history as partial
 * Token symbol detection
 * Token decimals detection
 * Human-readable token amounts

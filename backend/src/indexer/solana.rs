@@ -242,37 +242,37 @@ fn parse_instruction(
     let destination = required_string(info, "destination")?;
     let (amount, mint, decimals, mint_source, decimals_source) =
         if instruction_type == Some("transferChecked") {
-        let token_amount = info
-            .get("tokenAmount")
-            .filter(|value| value.is_object())
-            .ok_or_else(|| anyhow::anyhow!("missing checked transfer amount"))?;
-        let decimals = token_amount
-            .get("decimals")
-            .and_then(Value::as_u64)
-            .and_then(|value| u8::try_from(value).ok())
-            .ok_or_else(|| anyhow::anyhow!("invalid checked transfer decimals"))?;
-        (
-            required_digits(token_amount, "amount")?,
-            Some(required_string(info, "mint")?.to_owned()),
-            Some(decimals),
-            Some(TokenMetadataSource::Instruction),
-            Some(TokenMetadataSource::Instruction),
-        )
-    } else {
-        let mint = match info.get("mint") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
-            _ => anyhow::bail!("invalid SPL transfer mint"),
+            let token_amount = info
+                .get("tokenAmount")
+                .filter(|value| value.is_object())
+                .ok_or_else(|| anyhow::anyhow!("missing checked transfer amount"))?;
+            let decimals = token_amount
+                .get("decimals")
+                .and_then(Value::as_u64)
+                .and_then(|value| u8::try_from(value).ok())
+                .ok_or_else(|| anyhow::anyhow!("invalid checked transfer decimals"))?;
+            (
+                required_digits(token_amount, "amount")?,
+                Some(required_string(info, "mint")?.to_owned()),
+                Some(decimals),
+                Some(TokenMetadataSource::Instruction),
+                Some(TokenMetadataSource::Instruction),
+            )
+        } else {
+            let mint = match info.get("mint") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(mint)) if !mint.is_empty() => Some(mint.to_owned()),
+                _ => anyhow::bail!("invalid SPL transfer mint"),
+            };
+            let mint_source = mint.as_ref().map(|_| TokenMetadataSource::Instruction);
+            (
+                required_digits(info, "amount")?,
+                mint,
+                None,
+                mint_source,
+                None,
+            )
         };
-        let mint_source = mint.as_ref().map(|_| TokenMetadataSource::Instruction);
-        (
-            required_digits(info, "amount")?,
-            mint,
-            None,
-            mint_source,
-            None,
-        )
-    };
 
     transfers.push(SolanaTokenTransfer {
         signature: signature.to_owned(),

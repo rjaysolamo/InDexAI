@@ -215,23 +215,9 @@ async fn lookup(
                 .and_then(Value::as_u64)
                 .and_then(|value| i64::try_from(value).ok());
             let observation = if let Some(slot) = slot {
-                match state
-                    .provider(Chain::Solana)
-                    .rpc(
-                        "getBlock",
-                        serde_json::json!([slot, {
-                            "commitment": "finalized",
-                            "transactionDetails": "none",
-                            "rewards": false
-                        }]),
-                    )
+                finalized_blockhash(state.provider(Chain::Solana), slot)
                     .await
-                {
-                    Ok(block) => block["blockhash"]
-                        .as_str()
-                        .map(|blockhash| (slot, blockhash.to_owned())),
-                    Err(_) => None,
-                }
+                    .map(|blockhash| (slot, blockhash))
             } else {
                 None
             };
@@ -266,6 +252,21 @@ async fn lookup(
 
     Ok(Json(result))
 }
+async fn finalized_blockhash(provider: &Provider, slot: i64) -> Option<String> {
+    provider
+        .rpc(
+            "getBlock",
+            serde_json::json!([slot, {
+                "commitment": "finalized",
+                "transactionDetails": "none",
+                "rewards": false
+            }]),
+        )
+        .await
+        .ok()
+        .and_then(|block| block["blockhash"].as_str().map(str::to_owned))
+}
+
 fn bad_provider() -> ApiError {
     ApiError(
         StatusCode::BAD_GATEWAY,

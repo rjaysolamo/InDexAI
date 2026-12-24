@@ -399,6 +399,17 @@ mod tests {
 
         let processed = make_observation("block-a", "processed");
         assert!(record(&pool, &processed).await.unwrap());
+        assert!(
+            record(
+                &pool,
+                &SolanaObservation {
+                    slot: 43,
+                    ..processed.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
         assert!(!record(&pool, &processed).await.unwrap());
         assert!(
             record(&pool, &make_observation("block-a", "confirmed"))
@@ -413,6 +424,17 @@ mod tests {
 
         let replacement = make_observation("block-b", "finalized");
         assert!(replace_fork(&pool, &replacement).await.unwrap());
+        assert!(
+            replace_fork(
+                &pool,
+                &SolanaObservation {
+                    slot: 43,
+                    ..replacement.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
         assert!(!replace_fork(&pool, &replacement).await.unwrap());
         assert!(record(&pool, &processed).await.is_err());
 

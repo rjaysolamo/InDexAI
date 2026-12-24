@@ -978,8 +978,9 @@ async fn solana_address_lookup_exposes_requested_finalized_commitment() {
         "address",
         "11111111111111111111111111111111",
         &provider,
-    , "mainnet-beta")
-        .await
+        "mainnet-beta",
+    )
+    .await
     .unwrap();
 
     assert!(

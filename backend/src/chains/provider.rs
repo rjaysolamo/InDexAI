@@ -53,6 +53,13 @@ impl Provider {
         }
         request.send().await.map_err(|_| bad_provider())
     }
+    pub fn source(&self) -> String {
+        self.url
+            .as_deref()
+            .and_then(|value| reqwest::Url::parse(value).ok())
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_else(|| "configured-rpc".into())
+    }
     pub async fn rest(&self, path: &str, body: Option<Value>) -> Result<Value> {
         let response = self.response(path, body).await?;
         if response.status() == StatusCode::NOT_FOUND {

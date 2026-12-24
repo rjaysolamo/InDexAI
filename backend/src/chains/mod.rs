@@ -182,6 +182,10 @@ pub fn router(connections: Connections) -> Router {
     Router::new()
         .route("/api/v1/chains", get(list))
         .route("/api/v1/chains/{chain}/status", get(status))
+        .route(
+            "/api/v1/chains/{chain}/metadata-gaps/{signature}",
+            get(metadata_gap),
+        )
         .route("/api/v1/chains/{chain}/{kind}/{target}", get(lookup))
         .with_state(connections)
 }
@@ -208,6 +212,30 @@ async fn status(
         serde_json::json!({ "chain": chain.slug(), "status": "connected", "position": position }),
     ))
 }
+async fn metadata_gap(
+    State(state): State<Connections>,
+    Path((chain, signature)): Path<(String, String)>,
+) -> Result<Json<Value>> {
+    if chain != "solana" || !valid_target(Chain::Solana, "transaction", &signature) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "Invalid Solana transaction signature.".into()));
+    }
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(StatusCode::SERVICE_UNAVAILABLE, "Metadata gap persistence is unavailable.".into())
+    })?;
+    let gap = crate::indexer::solana_metadata_gaps::get(
+        pool,
+        &state.solana_cluster,
+        &signature,
+    )
+    .await
+    .map_err(|_| bad_provider())?
+    .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "No metadata gap is recorded for this transaction.".into()))?;
+    Ok(Json(serde_json::json!({
+        "gap": gap,
+        "coverage_warning": "Transaction metadata is incomplete or unavailable from the recorded provider. This does not prove the transaction never existed."
+    })))
+}
+
 async fn lookup(
     State(state): State<Connections>,
     Path((chain, kind, target)): Path<(String, String, String)>,
@@ -219,7 +247,40 @@ async fn lookup(
             "Invalid address or transaction identifier for this chain.".into(),
         ));
     }
-    let mut result = adapters::lookup(chain, &kind, &target, state.provider(chain)).await?;
+    let mut result = match adapters::lookup(chain, &kind, &target, state.provider(chain)).await {
+        Ok(result) => {
+            if chain == Chain::Solana && kind == "transaction" {
+                if let Some(pool) = &state.pool {
+                    if crate::indexer::solana_metadata_gaps::resolve(
+                        pool,
+                        &state.solana_cluster,
+                        &target,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        // A successful provider response remains usable even if gap cleanup fails.
+                    }
+                }
+            }
+            result
+        }
+        Err(error) => {
+            if chain == Chain::Solana && kind == "transaction" {
+                if let Some(pool) = &state.pool {
+                    let _ = crate::indexer::solana_metadata_gaps::record(
+                        pool,
+                        &state.solana_cluster,
+                        &target,
+                        &state.provider(Chain::Solana).source(),
+                        error.0,
+                    )
+                    .await;
+                }
+            }
+            return Err(error);
+        }
+    };
 
     if chain == Chain::Solana
         && kind == "transaction"

@@ -206,46 +206,48 @@ async fn lookup(
     }
     let mut result = adapters::lookup(chain, &kind, &target, state.provider(chain)).await?;
 
-    if chain == Chain::Solana && kind == "transaction" && let Some(pool) = &state.pool {
-        let transaction: Value =
-            serde_json::from_str(&result.public_data).unwrap_or(Value::Null);
-            let slot = transaction
-                .get("slot")
-                .and_then(Value::as_u64)
-                .and_then(|value| i64::try_from(value).ok());
-            let observation = if let Some(slot) = slot {
-                finalized_blockhash(state.provider(Chain::Solana), slot)
-                    .await
-                    .map(|blockhash| (slot, blockhash))
-            } else {
-                None
-            };
+    if chain == Chain::Solana
+        && kind == "transaction"
+        && let Some(pool) = &state.pool
+    {
+        let transaction: Value = serde_json::from_str(&result.public_data).unwrap_or(Value::Null);
+        let slot = transaction
+            .get("slot")
+            .and_then(Value::as_u64)
+            .and_then(|value| i64::try_from(value).ok());
+        let observation = if let Some(slot) = slot {
+            finalized_blockhash(state.provider(Chain::Solana), slot)
+                .await
+                .map(|blockhash| (slot, blockhash))
+        } else {
+            None
+        };
 
-            if let Some((slot, blockhash)) = observation {
-                let record = crate::indexer::solana_observations::SolanaObservation {
-                    cluster: state.solana_cluster.clone(),
-                    signature: target.clone(),
-                    slot,
-                    blockhash,
-                    provider: state.provider(Chain::Solana).source(),
-                    commitment: "finalized".into(),
-                    status: "canonical".into(),
-                    revision: 1,
-                };
-                match crate::indexer::solana_observations::replace_fork(pool, &record).await {
-                    Ok(changed) => result.field(
-                        "Persisted finalized observation",
-                        if changed { "Recorded or reconciled" } else { "Already current" },
-                    ),
-                    Err(_) => result.notices.push(
-                        "The finalized transaction was returned, but its observation could not be persisted or reconciled.".into(),
-                    ),
-                }
-            } else {
-                result.notices.push(
-                    "The finalized transaction was returned, but the containing blockhash could not be verified; no canonical observation was persisted.".into(),
-                );
+        if let Some((slot, blockhash)) = observation {
+            let record = crate::indexer::solana_observations::SolanaObservation {
+                cluster: state.solana_cluster.clone(),
+                signature: target.clone(),
+                slot,
+                blockhash,
+                provider: state.provider(Chain::Solana).source(),
+                commitment: "finalized".into(),
+                status: "canonical".into(),
+                revision: 1,
+            };
+            match crate::indexer::solana_observations::replace_fork(pool, &record).await {
+                Ok(changed) => result.field(
+                    "Persisted finalized observation",
+                    if changed { "Recorded or reconciled" } else { "Already current" },
+                ),
+                Err(_) => result.notices.push(
+                    "The finalized transaction was returned, but its observation could not be persisted or reconciled.".into(),
+                ),
             }
+        } else {
+            result.notices.push(
+                "The finalized transaction was returned, but the containing blockhash could not be verified; no canonical observation was persisted.".into(),
+            );
+        }
     }
 
     Ok(Json(result))

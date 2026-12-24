@@ -228,19 +228,15 @@ async fn metadata_gap(
             "Metadata gap persistence is unavailable.".into(),
         )
     })?;
-    let gap = crate::indexer::solana_metadata_gaps::get(
-        pool,
-        &state.solana_cluster,
-        &signature,
-    )
-    .await
-    .map_err(|_| bad_provider())?
-    .ok_or_else(|| {
-        ApiError(
-            StatusCode::NOT_FOUND,
-            "No metadata gap is recorded for this transaction.".into(),
-        )
-    })?;
+    let gap = crate::indexer::solana_metadata_gaps::get(pool, &state.solana_cluster, &signature)
+        .await
+        .map_err(|_| bad_provider())?
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::NOT_FOUND,
+                "No metadata gap is recorded for this transaction.".into(),
+            )
+        })?;
     Ok(Json(serde_json::json!({
         "gap": gap,
         "coverage_warning": "Transaction metadata is incomplete or unavailable from the recorded provider. This does not prove the transaction never existed."

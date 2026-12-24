@@ -77,11 +77,10 @@ impl Provider {
                 Some(json!({"jsonrpc":"2.0","id":1,"method":method,"params":params})),
             )
             .await?;
-        let status = response.status();
-        let body: Value = response.json().await.map_err(|_| malformed_provider())?;
-        if !status.is_success() {
+        if !response.status().is_success() {
             return Err(bad_provider());
         }
+        let body: Value = response.json().await.map_err(|_| malformed_provider())?;
         if !body.is_object() {
             return Err(malformed_provider());
         }

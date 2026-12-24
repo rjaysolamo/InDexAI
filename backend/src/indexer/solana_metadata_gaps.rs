@@ -398,7 +398,7 @@ mod tests {
             .unwrap();
 
         sqlx::query("SELECT pg_advisory_unlock(712345678901)")
-            .execute(&mut *_lock)
+            .execute(&mut *lock)
             .await
             .unwrap();
         pool.close().await;

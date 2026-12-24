@@ -261,14 +261,14 @@ mod tests {
             return;
         };
         let pool = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(1)
+            .max_connections(2)
             .connect(&database_url)
             .await
             .unwrap();
 
-        let _lock = pool.acquire().await.unwrap();
+        let mut lock = pool.acquire().await.unwrap();
         sqlx::query("SELECT pg_advisory_lock(712345678901)")
-            .execute(&mut *_lock)
+            .execute(&mut *lock)
             .await
             .unwrap();
 

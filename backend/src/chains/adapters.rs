@@ -98,7 +98,9 @@ fn parse_solana_signature_page(value: &Value) -> Result<SolanaSignaturePage> {
 
     let has_more = transactions.len() == SOLANA_SIGNATURE_PAGE_SIZE as usize;
     let next_cursor = if has_more {
-        transactions.last().map(|transaction| transaction.hash.clone())
+        transactions
+            .last()
+            .map(|transaction| transaction.hash.clone())
     } else {
         None
     };

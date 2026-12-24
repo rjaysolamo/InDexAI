@@ -58,11 +58,7 @@ pub async fn record(
     Ok(())
 }
 
-pub async fn resolve(
-    pool: &PgPool,
-    cluster: &str,
-    signature: &str,
-) -> Result<(), sqlx::Error> {
+pub async fn resolve(pool: &PgPool, cluster: &str, signature: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE solana_metadata_gaps SET resolved_at = NOW(), next_retry_at = NULL, \
          last_seen_at = NOW() WHERE cluster = $1 AND signature = $2 AND resolved_at IS NULL",
@@ -157,14 +153,18 @@ mod tests {
             return;
         };
         let pool = sqlx::PgPool::connect(&database_url).await.unwrap();
-        sqlx::raw_sql(include_str!("../../migrations/0001_solana_observations.sql"))
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::raw_sql(include_str!("../../migrations/0002_solana_metadata_gaps.sql"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0001_solana_observations.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0002_solana_metadata_gaps.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let signature = format!("gap-test-{}", std::process::id());
         record(
@@ -200,13 +200,11 @@ mod tests {
         assert!(resolved.resolved_at.is_some());
         assert!(resolved.next_retry_at.is_none());
 
-        sqlx::query(
-            "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1",
-        )
-        .bind(&signature)
-        .execute(&pool)
-        .await
-        .unwrap();
+        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
+            .bind(&signature)
+            .execute(&pool)
+            .await
+            .unwrap();
         pool.close().await;
     }
 }

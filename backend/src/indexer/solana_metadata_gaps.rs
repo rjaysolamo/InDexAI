@@ -153,6 +153,10 @@ mod tests {
             return;
         };
         let pool = sqlx::PgPool::connect(&database_url).await.unwrap();
+        sqlx::query("SELECT pg_advisory_lock(712345678901)")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/0001_solana_observations.sql"
         ))
@@ -202,6 +206,10 @@ mod tests {
 
         sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
             .bind(&signature)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("SELECT pg_advisory_unlock(712345678901)")
             .execute(&pool)
             .await
             .unwrap();

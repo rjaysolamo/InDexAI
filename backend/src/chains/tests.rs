@@ -297,7 +297,8 @@ async fn solana_missing_transaction_is_retried_before_returning_not_found() {
 
     let error = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
         .await
-        .unwrap_err();
+        .err()
+        .unwrap();
 
     assert_eq!(error.0, StatusCode::NOT_FOUND);
     assert_eq!(
@@ -326,7 +327,8 @@ async fn solana_pruned_and_unsupported_transaction_responses_are_classified() {
 
         let error = adapters::lookup(Chain::Solana, "transaction", &"1".repeat(64), &provider)
             .await
-            .unwrap_err();
+            .err()
+            .unwrap();
 
         assert_eq!(error.0, expected);
         assert!(!error.1.contains("provider detail"));

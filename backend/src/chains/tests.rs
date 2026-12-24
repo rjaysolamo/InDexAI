@@ -594,8 +594,7 @@ async fn solana_lookup_exposes_requested_finalized_commitment_separately_from_ex
             .any(|notice| notice.contains("not an independent verification of fork canonicality"))
     );
     assert!(state.calls.lock().unwrap().iter().any(|(_, body)| {
-        body["method"] == "getTransaction"
-            && body["params"][1]["commitment"] == "finalized"
+        body["method"] == "getTransaction" && body["params"][1]["commitment"] == "finalized"
     }));
 
     task.abort();
@@ -604,10 +603,7 @@ async fn solana_lookup_exposes_requested_finalized_commitment_separately_from_ex
 #[tokio::test]
 async fn solana_address_lookup_exposes_requested_finalized_commitment() {
     let (provider, state, task) = start_mock(Mock {
-        override_response: Some((
-            StatusCode::OK,
-            json!({"result": {"value": 1234567890}}),
-        )),
+        override_response: Some((StatusCode::OK, json!({"result": {"value": 1234567890}}))),
         ..Default::default()
     })
     .await;
@@ -621,15 +617,20 @@ async fn solana_address_lookup_exposes_requested_finalized_commitment() {
     .await
     .unwrap();
 
-    assert!(result.fields.iter().any(|field| {
-        field.label == "Requested commitment" && field.value == "finalized"
-    }));
-    assert!(result.notices.iter().any(|notice| {
-        notice.contains("fork canonicality is not independently verified")
-    }));
+    assert!(
+        result
+            .fields
+            .iter()
+            .any(|field| { field.label == "Requested commitment" && field.value == "finalized" })
+    );
+    assert!(
+        result
+            .notices
+            .iter()
+            .any(|notice| { notice.contains("fork canonicality is not independently verified") })
+    );
     assert!(state.calls.lock().unwrap().iter().any(|(_, body)| {
-        body["method"] == "getBalance"
-            && body["params"][1]["commitment"] == "finalized"
+        body["method"] == "getBalance" && body["params"][1]["commitment"] == "finalized"
     }));
 
     task.abort();

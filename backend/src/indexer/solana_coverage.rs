@@ -116,6 +116,10 @@ pub async fn report(
         completeness: "partial",
         history_complete: false,
         finalized_observations,
+        indexed_addresses,
+        indexed_signatures,
+        active_address_histories,
+        exhausted_address_histories,
         canonical_observations,
         orphaned_observations,
         observed_slot_range: earliest_slot

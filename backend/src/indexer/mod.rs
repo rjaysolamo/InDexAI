@@ -6,5 +6,6 @@ pub mod solana;
 pub mod solana_address_history;
 pub mod solana_coverage;
 pub mod solana_metadata_gaps;
+pub mod solana_movements;
 pub mod solana_observations;
 pub mod transactions;

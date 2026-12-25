@@ -139,10 +139,14 @@ pub async fn get_solana_signature_page(
         .rpc("getSignaturesForAddress", json!([address, config]))
         .await?;
     let mut page = parse_solana_signature_page(&response)?;
-    if page.transactions.len() < limit as usize {
-        page.has_more = false;
-        page.next_cursor = None;
-    }
+    page.has_more = page.transactions.len() == limit as usize;
+    page.next_cursor = if page.has_more {
+        page.transactions
+            .last()
+            .map(|transaction| transaction.hash.clone())
+    } else {
+        None
+    };
     Ok(page)
 }
 

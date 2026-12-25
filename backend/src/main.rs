@@ -12,7 +12,7 @@ use anyhow::Result;
 use axum::{
     Json, Router,
     extract::{Path, State},
-    routing::get,
+    routing::{get, post},
 };
 use serde::Serialize;
 use std::net::SocketAddr;
@@ -21,6 +21,7 @@ use api::address_transactions::get_address_transactions_handler;
 use api::addresses::get_address;
 use api::blocks::get_block;
 use api::ethereum_address_transactions::get_ethereum_address_transactions;
+use api::ethereum_block_range_indexer::index_ethereum_block_range;
 use api::investigations::get_investigation;
 use api::logs::{get_fund_flow, get_logs};
 use api::transactions::{TransactionApiState, get_transaction_handler};
@@ -86,6 +87,10 @@ async fn main() -> Result<()> {
         .route(
             "/api/v1/ethereum/addresses/{address}/transactions",
             get(get_ethereum_address_transactions),
+        )
+        .route(
+            "/api/v1/indexer/ethereum/blocks/{from_block}/{to_block}",
+            post(index_ethereum_block_range),
         )
         .route("/api/v1/transactions/{hash}", get(get_transaction_handler))
         .route("/api/v1/investigations/{id}", get(get_investigation))

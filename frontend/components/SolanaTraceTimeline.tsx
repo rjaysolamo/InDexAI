@@ -13,8 +13,8 @@ function shortAddress(value: string) {
 }
 
 function formatAmount(raw: string, decimals: number | null) {
-  if (decimals === null || !/^\\d+$/.test(raw) || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) return raw;
-  const normalized = raw.replace(/^0+(?=\\d)/, "");
+  if (decimals === null || !/^\d+$/.test(raw) || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) return raw;
+  const normalized = raw.replace(/^0+(?=\d)/, "");
   if (decimals === 0) return normalized;
   const padded = normalized.padStart(decimals + 1, "0");
   const splitAt = padded.length - decimals;

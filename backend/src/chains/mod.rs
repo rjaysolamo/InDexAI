@@ -670,28 +670,29 @@ async fn decode_solana_address_movements(
 
     for signature in pending {
         let movements = if signature.succeeded {
-            let transaction = match adapters::solana_transaction(&signature.signature, provider).await {
-                Ok(transaction) => transaction,
-                Err(error) => {
-                    crate::indexer::solana_metadata_gaps::record(
-                        pool,
-                        &state.solana_cluster,
-                        &signature.signature,
-                        &provider_name,
-                        error.0,
-                        error.1 == MALFORMED_PROVIDER_MESSAGE,
-                    )
-                    .await
-                    .map_err(|_| {
-                        ApiError(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            "Unable to persist the Solana transaction metadata gap.".into(),
+            let transaction =
+                match adapters::solana_transaction(&signature.signature, provider).await {
+                    Ok(transaction) => transaction,
+                    Err(error) => {
+                        crate::indexer::solana_metadata_gaps::record(
+                            pool,
+                            &state.solana_cluster,
+                            &signature.signature,
+                            &provider_name,
+                            error.0,
+                            error.1 == MALFORMED_PROVIDER_MESSAGE,
                         )
-                    })?;
-                    failed_signatures += 1;
-                    continue;
-                }
-            };
+                        .await
+                        .map_err(|_| {
+                            ApiError(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "Unable to persist the Solana transaction metadata gap.".into(),
+                            )
+                        })?;
+                        failed_signatures += 1;
+                        continue;
+                    }
+                };
 
             let transaction_signature = transaction
                 .pointer("/transaction/signatures/0")
@@ -725,7 +726,9 @@ async fn decode_solana_address_movements(
             ) {
                 Ok(movements) => movements
                     .into_iter()
-                    .filter(|movement| movement.source == address || movement.destination == address)
+                    .filter(|movement| {
+                        movement.source == address || movement.destination == address
+                    })
                     .collect::<Vec<_>>(),
                 Err(_) => {
                     crate::indexer::solana_metadata_gaps::record(

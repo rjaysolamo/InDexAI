@@ -93,4 +93,3 @@ pub async fn index_ethereum_block_range(
         message,
     }))
 }
-

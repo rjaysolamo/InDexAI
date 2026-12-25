@@ -47,6 +47,8 @@ export default function SolanaIndexer() {
   const [traceDepth, setTraceDepth] = useState(2);
   const [traceEdgeLimit, setTraceEdgeLimit] = useState(50);
   const [traceResult, setTraceResult] = useState<SolanaTraceResult | null>(null);
+  const [selectedTraceAddress, setSelectedTraceAddress] = useState<string | null>(null);
+  const [selectedTraceEdgeIndex, setSelectedTraceEdgeIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState<"load" | "index" | "decode" | "refresh" | "trace" | null>(null);
 
@@ -83,6 +85,8 @@ export default function SolanaIndexer() {
     setLastIndex("");
     setLastDecode(null);
     setTraceResult(null);
+    setSelectedTraceAddress(null);
+    setSelectedTraceEdgeIndex(null);
     try {
       await refresh(target);
     } catch (cause) {
@@ -147,6 +151,8 @@ export default function SolanaIndexer() {
     setLoading("trace");
     try {
       setTraceResult(await traceSolanaAddress(target, traceDepth, traceEdgeLimit));
+      setSelectedTraceAddress(null);
+      setSelectedTraceEdgeIndex(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Wallet trace failed.");
     } finally {
@@ -327,7 +333,21 @@ export default function SolanaIndexer() {
 
               {traceResult && (
                 <div className="space-y-4" aria-live="polite">
-                  {traceResult.edges.length > 0 && <SolanaTraceGraph result={traceResult} />}
+                  {traceResult.edges.length > 0 && (
+                    <SolanaTraceGraph
+                      result={traceResult}
+                      selectedAddress={selectedTraceAddress}
+                      selectedEdgeIndex={selectedTraceEdgeIndex}
+                      onSelectAddress={(selected) => {
+                        setSelectedTraceAddress(selected || null);
+                        setSelectedTraceEdgeIndex(null);
+                      }}
+                      onSelectEdge={(index) => {
+                        setSelectedTraceEdgeIndex(index < 0 ? null : index);
+                        setSelectedTraceAddress(null);
+                      }}
+                    />
+                  )}
                   <div className="flex flex-wrap gap-3 text-sm">
                     <span className="tag">{traceResult.cluster}</span>
                     <span className="tag">{traceResult.visited_addresses.length} addresses visited</span>
@@ -350,8 +370,16 @@ export default function SolanaIndexer() {
                           <tr><th>Hop</th><th>From</th><th>To</th><th>Asset / amount</th><th>Slot</th><th>Instruction</th><th>Program</th><th>Provider</th><th>Observed</th><th>Transaction</th></tr>
                         </thead>
                         <tbody>
-                          {traceResult.edges.map((edge) => (
-                            <tr key={`${edge.signature}-${edge.instruction_index}-${edge.inner_instruction_index ?? "outer"}-${edge.depth}`}>
+                          {traceResult.edges.map((edge, index) => (
+                            <tr
+                              key={`${edge.signature}-${edge.instruction_index}-${edge.inner_instruction_index ?? "outer"}-${edge.depth}`}
+                              onClick={() => {
+                                setSelectedTraceEdgeIndex(index);
+                                setSelectedTraceAddress(null);
+                              }}
+                              aria-selected={selectedTraceEdgeIndex === index}
+                              style={{ cursor: "pointer", background: selectedTraceEdgeIndex === index ? "rgba(101, 181, 140, 0.14)" : undefined }}
+                            >
                               <td>{edge.depth}</td>
                               <td><code title={edge.source}>{shortSignature(edge.source)}</code></td>
                               <td><code title={edge.destination}>{shortSignature(edge.destination)}</code></td>

@@ -5,9 +5,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::{
-    indexer::blocks::{BlockNotFound, index_block, persist_block},
-};
+use crate::indexer::blocks::{BlockNotFound, index_block, persist_block};
 
 use super::{error::ApiError, transactions::TransactionApiState};
 

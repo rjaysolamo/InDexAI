@@ -62,11 +62,13 @@ function Shell({ children }: { children: ReactNode }) {
           </span>
         </Link>
         <div className="workspace-label">
-          <span className="workspace-avatar">W</span>
-          <div>
-            My workspace<small>Personal workspace</small>
+          <span className="workspace-avatar">
+            <Icon name="flow" size={16} />
+          </span>
+          <div className="workspace-label-copy">
+            <span className="workspace-name">Personal workspace</span>
+            <small>Your investigation space</small>
           </div>
-          <span className="local-pill">LOCAL</span>
         </div>
         <p className="nav-caption">WORKSPACE</p>
         <nav aria-label="Main navigation">

@@ -7,8 +7,6 @@ import {
   getSolanaAddressMovements,
   getChainCoverage,
   indexSolanaAddressHistory,
-  traceSolanaWallet,
-  type SolanaTraceResponse,
   traceSolanaAddress,
   type SolanaTraceResult,
   type SolanaAddressHistoryResponse,
@@ -45,9 +43,6 @@ export default function SolanaIndexer() {
   const [coverage, setCoverage] = useState<SolanaCoverageReport | null>(null);
   const [lastIndex, setLastIndex] = useState<string>("");
   const [lastDecode, setLastDecode] = useState<SolanaMovementDecodeResponse | null>(null);
-  const [trace, setTrace] = useState<SolanaTraceResponse | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState<"load" | "index" | "decode" | "trace" | "refresh" | null>(null);
   const [traceDepth, setTraceDepth] = useState(2);
   const [traceEdgeLimit, setTraceEdgeLimit] = useState(50);
   const [traceResult, setTraceResult] = useState<SolanaTraceResult | null>(null);
@@ -86,7 +81,6 @@ export default function SolanaIndexer() {
     setMovementData(null);
     setLastIndex("");
     setLastDecode(null);
-    setTrace(null);
     setTraceResult(null);
     try {
       await refresh(target);
@@ -126,20 +120,6 @@ export default function SolanaIndexer() {
       await refresh(target);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Movement decoding failed.");
-    } finally {
-      setLoading(null);
-    }
-  }
-
-  async function runWalletTrace() {
-    const target = address.trim();
-    if (!validIdentifier("solana", "address", target)) return;
-    setError("");
-    setLoading("trace");
-    try {
-      setTrace(await traceSolanaWallet(target, 2, 50));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Wallet tracing failed.");
     } finally {
       setLoading(null);
     }
@@ -318,187 +298,6 @@ export default function SolanaIndexer() {
           </section>
 
           <section className="panel">
-            <div className="panel-heading">
-              <h2>Wallet-to-wallet trace</h2>
-              <span className="tag">Outgoing · bounded</span>
-            </div>
-            <div className="panel-body space-y-4">
-              <p className="muted text-sm">
-                Trace outgoing SOL and token transfers across already indexed and decoded wallet histories. This does not fetch history for destination wallets automatically.
-              </p>
-              <button
-                type="button"
-                className="button primary"
-                disabled={busy || !movementData?.movements.length}
-                onClick={runWalletTrace}
-              >
-                {loading === "trace" ? "Tracing wallets…" : "Trace wallet (depth 2 · 50 edges)"}
-              </button>
-              {!movementData?.movements.length && (
-                <p className="muted text-sm">Decode this wallet’s indexed signatures first. The trace starts from its persisted outgoing movements.</p>
-              )}
-              {trace && (
-                <div className="space-y-4" aria-live="polite">
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-lg border p-3">
-                      <p className="muted text-sm">Transfer edges</p>
-                      <p className="text-2xl font-semibold">{trace.edges.length}</p>
-                    </div>
-                    <div className="rounded-lg border p-3">
-                      <p className="muted text-sm">Wallets visited</p>
-                      <p className="text-2xl font-semibold">{trace.visited_addresses.length}</p>
-                    </div>
-                    <div className="rounded-lg border p-3">
-                      <p className="muted text-sm">Trace status</p>
-                      <p className="text-lg font-semibold">{trace.truncated ? "Limit reached" : "Within limits"}</p>
-                    </div>
-                  </div>
-                  {trace.edges.length ? (
-                    <div className="overflow-x-auto">
-                      <table className="data-table w-full">
-                        <thead><tr><th>Depth</th><th>From</th><th>To</th><th>Asset</th><th>Amount</th><th>Slot</th><th>Signature</th></tr></thead>
-                        <tbody>
-                          {trace.edges.map((edge) => (
-                            <tr key={`${edge.signature}-${edge.instruction_index}-${edge.inner_instruction_index ?? "outer"}-${edge.source}-${edge.destination}`}>
-                              <td>{edge.depth}</td>
-                              <td><code title={edge.source}>{shortSignature(edge.source)}</code></td>
-                              <td><code title={edge.destination}>{shortSignature(edge.destination)}</code></td>
-                              <td>{edge.kind === "native_transfer" ? "SOL" : edge.mint ? shortSignature(edge.mint) : "Token"}</td>
-                              <td>{formatRawAmount(edge.raw_amount, edge.decimals)}{edge.kind === "native_transfer" ? " SOL" : ""}</td>
-                              <td>{edge.slot.toLocaleString()}</td>
-                              <td><code title={edge.signature}>{shortSignature(edge.signature)}</code></td>
-              <h2>Outgoing wallet trace</h2>
-              <span className="tag">Evidence only</span>
-            </div>
-            <div className="panel-body space-y-4">
-              <p className="muted text-sm">
-                Follow persisted outgoing SOL and token movements from this wallet. Each hop uses the destination wallet’s own indexed and decoded history; tracing does not fetch missing history automatically.
-              </p>
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-                <label className="space-y-1">
-                  <span className="input-label">Maximum hops</span>
-                  <select className="text-input" value={traceDepth} disabled={busy} onChange={(event) => setTraceDepth(Number(event.target.value))}>
-                    {[1, 2, 3, 4].map((value) => <option key={value} value={value}>{value}</option>)}
-                  </select>
-                </label>
-                <label className="space-y-1">
-                  <span className="input-label">Maximum edges</span>
-                  <select className="text-input" value={traceEdgeLimit} disabled={busy} onChange={(event) => setTraceEdgeLimit(Number(event.target.value))}>
-                    {[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}
-                  </select>
-                </label>
-                <button type="button" className="button primary" disabled={busy || !validAddress} onClick={runTrace}>
-                  {loading === "trace" ? "Tracing…" : "Trace outgoing"}
-                </button>
-              </div>
-
-              {traceResult && (
-                <div className="space-y-4" aria-live="polite">
-                  <div className="flex flex-wrap gap-3 text-sm">
-                    <span className="tag">{traceResult.cluster}</span>
-                    <span className="tag">{traceResult.visited_addresses.length} addresses visited</span>
-                    <span className="tag">{traceResult.edges.length} edges returned</span>
-                    <span className="tag">Depth {traceResult.max_depth}</span>
-                  </div>
-                  {traceResult.truncated && (
-                    <p className="field-error" role="status">
-                      Trace reached a configured result or fan-out limit. The returned graph is truncated; increase limits only within the available bounds or narrow the investigation.
-                    </p>
-                  )}
-                  {traceResult.edges.length === 0 ? (
-                    <p className="muted text-sm">
-                      No outgoing movements were found in the currently persisted evidence for this wallet. This does not prove that the wallet had no outgoing activity.
-                    </p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="data-table w-full">
-                        <thead>
-                          <tr><th>Hop</th><th>From</th><th>To</th><th>Asset / amount</th><th>Slot</th><th>Instruction</th><th>Program</th><th>Provider</th><th>Observed</th><th>Transaction</th></tr>
-                        </thead>
-                        <tbody>
-                          {traceResult.edges.map((edge) => (
-                            <tr key={`${edge.signature}-${edge.instruction_index}-${edge.inner_instruction_index ?? "outer"}-${edge.depth}`}>
-                              <td>{edge.depth}</td>
-                              <td><code title={edge.source}>{shortSignature(edge.source)}</code></td>
-                              <td><code title={edge.destination}>{shortSignature(edge.destination)}</code></td>
-                              <td>
-                                {formatRawAmount(edge.raw_amount, edge.decimals)}
-                                {edge.kind === "native_transfer" ? " SOL" : edge.mint ? ` · ${shortSignature(edge.mint)}` : " · Token"}
-                              </td>
-                              <td>{edge.slot.toLocaleString()}</td>
-                              <td>{edge.instruction_index}{edge.inner_instruction_index === null ? "" : `.${edge.inner_instruction_index}`}</td>
-                              <td><code title={edge.program}>{shortSignature(edge.program)}</code></td>
-                              <td>{edge.provider}</td>
-                              <td>{new Date(edge.observed_at).toLocaleString()}</td>
-                              <td>
-                                <a className="text-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(edge.signature)}?cluster=${encodeURIComponent(traceResult.cluster)}`} target="_blank" rel="noreferrer">
-                                  <code title={edge.signature}>{shortSignature(edge.signature)}</code>
-                                </a>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <p className="muted text-sm">No outgoing trace edges were found in the persisted movement records for this wallet.</p>
-                  )}
-                  <div className="space-y-2">
-                    <h3 className="font-semibold">Wallet coverage</h3>
-                    {trace.coverage.map((item) => (
-                      <div key={item.address} className="rounded-lg border p-3 text-sm">
-                        <code title={item.address}>{shortSignature(item.address)}</code>
-                        <p className="muted mt-1">
-                          {item.signatures_decoded.toLocaleString()} / {item.signatures_indexed.toLocaleString()} signatures decoded
-                          · {item.has_pending_signatures ? "pending decode" : "no pending signatures"}
-                          · {item.history_exhausted ? "provider history exhausted" : "history not exhausted"}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                  <p className="muted text-sm">{trace.coverage_notice}</p>
-                  {trace.truncated && (
-                    <p className="text-sm" role="status">The trace reached a configured safety limit. The returned edges are a partial result.</p>
-                  )}
-                  )}
-
-                  <div className="space-y-2">
-                    <h3 className="font-semibold">Address coverage</h3>
-                    <div className="overflow-x-auto">
-                      <table className="data-table w-full">
-                        <thead><tr><th>Address</th><th>Indexed</th><th>Decoded</th><th>Pending</th><th>History exhausted</th><th>Coverage</th></tr></thead>
-                        <tbody>
-                          {traceResult.coverage.map((item) => (
-                            <tr key={item.address}>
-                              <td><code title={item.address}>{shortSignature(item.address)}</code></td>
-                              <td>{item.signatures_indexed.toLocaleString()}</td>
-                              <td>{item.signatures_decoded.toLocaleString()}</td>
-                              <td>{item.has_pending_signatures ? "Yes" : "No"}</td>
-                              <td>{item.history_exhausted ? "Yes" : "No"}</td>
-                              <td>{item.coverage_complete ? "Complete for indexed provider history" : "Partial / unknown"}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <h3 className="font-semibold">Visited addresses</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {traceResult.visited_addresses.map((item) => (
-                        <code className="rounded border px-2 py-1 text-xs" key={item} title={item}>{shortSignature(item)}</code>
-                      ))}
-                    </div>
-                  </div>
-                  <p className="muted text-sm">{traceResult.coverage_notice}</p>
-                </div>
-              )}
-            </div>
-          </section>
-
-          {coverage && (
-            <section className="panel">
               <div className="panel-heading"><h2>Network coverage context</h2><span className="tag">Partial</span></div>
               <div className="panel-body space-y-2">
                 <p className="muted text-sm">Cluster-wide provider observations are separate from this wallet’s signature checkpoint.</p>

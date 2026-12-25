@@ -356,6 +356,7 @@ export type SolanaTraceEdge = {
   signature: string;
   slot: number;
   kind: "native_transfer" | "token_transfer" | string;
+  kind: string;
   mint: string | null;
   raw_amount: string;
   decimals: number | null;
@@ -377,6 +378,7 @@ export type SolanaTraceCoverage = {
 };
 
 export type SolanaTraceResponse = {
+export type SolanaTraceResult = {
   chain: "solana";
   cluster: string;
   root: string;
@@ -397,4 +399,12 @@ export const traceSolanaWallet = (
   postJson<SolanaTraceResponse>(solanaAddressPath(address) + "/trace", {
     max_depth,
     max_edges,
+export const traceSolanaAddress = (
+  address: string,
+  maxDepth = 2,
+  maxEdges = 50,
+) =>
+  postJson<SolanaTraceResult>(solanaAddressPath(address) + "/trace", {
+    max_depth: maxDepth,
+    max_edges: maxEdges,
   });

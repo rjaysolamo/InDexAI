@@ -84,7 +84,10 @@ pub async fn persist_decoded(
                 || movement.network != cluster
                 || (movement.source != address && movement.destination != address)
                 || movement.raw_amount.is_empty()
-                || !movement.raw_amount.bytes().all(|byte| byte.is_ascii_digit())
+                || !movement
+                    .raw_amount
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit())
         })
     {
         bail!("invalid Solana movement decode result");

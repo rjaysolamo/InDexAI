@@ -154,8 +154,19 @@ pub async fn trace_outgoing(
         let rows = sqlx::query_as::<
             _,
             (
-                String, i64, String, String, String, String, Option<String>, String,
-                Option<i16>, i32, Option<i32>, String, String,
+                String,
+                i64,
+                String,
+                String,
+                String,
+                String,
+                Option<String>,
+                String,
+                Option<i16>,
+                i32,
+                Option<i32>,
+                String,
+                String,
             ),
         >(
             "SELECT signature, slot, kind, program, source, destination, mint,
@@ -182,11 +193,33 @@ pub async fn trace_outgoing(
             .into_iter()
             .map(
                 |(
-                    signature, slot, kind, program, source, destination, mint, raw_amount,
-                    decimals, instruction_index, inner_instruction_index, provider, observed_at,
+                    signature,
+                    slot,
+                    kind,
+                    program,
+                    source,
+                    destination,
+                    mint,
+                    raw_amount,
+                    decimals,
+                    instruction_index,
+                    inner_instruction_index,
+                    provider,
+                    observed_at,
                 )| IndexedSolanaMovement {
-                    signature, slot, kind, program, source, destination, mint, raw_amount,
-                    decimals, instruction_index, inner_instruction_index, provider, observed_at,
+                    signature,
+                    slot,
+                    kind,
+                    program,
+                    source,
+                    destination,
+                    mint,
+                    raw_amount,
+                    decimals,
+                    instruction_index,
+                    inner_instruction_index,
+                    provider,
+                    observed_at,
                 },
             )
             .collect::<Vec<_>>();
@@ -216,8 +249,7 @@ pub async fn trace_outgoing(
             if !emitted.insert(identity) {
                 continue;
             }
-            if edges.len() >= usize::from(limits.max_edges)
-                || address_fan_out >= MAX_TRACE_FAN_OUT
+            if edges.len() >= usize::from(limits.max_edges) || address_fan_out >= MAX_TRACE_FAN_OUT
             {
                 truncated = true;
                 stop = true;
@@ -278,7 +310,12 @@ pub async fn trace_outgoing(
 mod tests {
     use super::*;
 
-    fn movement(signature: &str, source: &str, destination: &str, index: i32) -> IndexedSolanaMovement {
+    fn movement(
+        signature: &str,
+        source: &str,
+        destination: &str,
+        index: i32,
+    ) -> IndexedSolanaMovement {
         IndexedSolanaMovement {
             signature: signature.into(),
             slot: 10,

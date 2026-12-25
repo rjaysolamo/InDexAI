@@ -77,8 +77,7 @@ pub async fn get_ethereum_address_transactions(
     let rows = sqlx::query(
         "SELECT transaction_hash, block_number, block_timestamp, transaction_index,
                 from_address, to_address, value, gas, gas_price, max_fee_per_gas,
-                max_priority_fee_per_gas, input, transaction_type, nonce,
-                COUNT(*) OVER() AS total_count
+                max_priority_fee_per_gas, input, transaction_type, nonce
          FROM (
              SELECT tx.transaction_hash, tx.block_number, block.timestamp AS block_timestamp,
                     tx.transaction_index, tx.from_address, tx.to_address, tx.value, tx.gas,
@@ -106,10 +105,20 @@ pub async fn get_ethereum_address_transactions(
         )
     })?;
 
-    let total_count = rows
-        .first()
-        .map(|row| row.get::<i64, _>("total_count"))
-        .unwrap_or(0);
+    let total_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM ethereum_block_transactions
+         WHERE lower(from_address) = lower($1)
+            OR lower(to_address) = lower($1)",
+    )
+    .bind(&address)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unable to count indexed Ethereum transactions.".into(),
+        )
+    })?;
     let transactions = rows
         .into_iter()
         .map(|row| EthereumAddressTransaction {

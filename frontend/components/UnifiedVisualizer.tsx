@@ -20,7 +20,7 @@ export default function UnifiedVisualizer() {
   const [loading, setLoading] = useState(false);
 
   const valid = validIdentifier(chain, kind, identifier.trim());
-  const records = result?.transactions ?? [];
+  const records = useMemo(() => result?.transactions ?? [], [result?.transactions]);
   const graph = useMemo(() => {
     const width = 920;
     const height = Math.max(360, 190 + Math.ceil(records.length / 4) * 150);

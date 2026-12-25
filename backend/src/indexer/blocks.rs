@@ -265,7 +265,7 @@ fn parse_quantity(value: &str, field: &str) -> Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_block;
+    use super::{Block, BlockTransaction, parse_block, persist_block};
     use serde_json::json;
 
     fn sample_block() -> serde_json::Value {
@@ -323,4 +323,84 @@ mod tests {
 
         assert!(parse_block(block, 42).is_err());
     }
+
+    #[tokio::test]
+    async fn block_persistence_is_idempotent_and_replaces_reorged_height() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&database_url)
+            .await
+            .unwrap();
+
+        sqlx::raw_sql(include_str!("../../migrations/0007_ethereum_blocks.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let block = Block {
+            block_number: 42,
+            hash: format!("0x{}", "a".repeat(64)),
+            parent_hash: format!("0x{}", "b".repeat(64)),
+            timestamp: 0x65a0,
+            miner: format!("0x{}", "c".repeat(40)),
+            gas_limit: 30_000_000,
+            gas_used: 21_000,
+            transaction_count: 1,
+            transactions: vec![BlockTransaction {
+                hash: format!("0x{}", "d".repeat(64)),
+                from_address: format!("0x{}", "e".repeat(40)),
+                to_address: Some(format!("0x{}", "f".repeat(40))),
+                value: "0xde0b6b3a7640000".into(),
+                gas: "0x5208".into(),
+                gas_price: Some("0x3b9aca00".into()),
+                max_fee_per_gas: Some("0x77359400".into()),
+                max_priority_fee_per_gas: Some("0x3b9aca00".into()),
+                input: Some("0x".into()),
+                transaction_type: Some("0x2".into()),
+                nonce: 2,
+                transaction_index: 0,
+            }],
+        };
+
+        persist_block(&pool, &block).await.unwrap();
+        persist_block(&pool, &block).await.unwrap();
+
+        let stored_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM ethereum_block_transactions WHERE block_number = 42",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored_count, 1);
+
+        let mut replacement = block.clone();
+        replacement.hash = format!("0x{}", "9".repeat(64));
+        replacement.transactions[0].hash = format!("0x{}", "8".repeat(64));
+        persist_block(&pool, &replacement).await.unwrap();
+
+        let stored_hash = sqlx::query_scalar::<_, String>(
+            "SELECT block_hash FROM ethereum_blocks WHERE block_number = 42",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let stored_tx_hash = sqlx::query_scalar::<_, String>(
+            "SELECT transaction_hash FROM ethereum_block_transactions WHERE block_number = 42",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored_hash, replacement.hash);
+        assert_eq!(stored_tx_hash, replacement.transactions[0].hash);
+
+        sqlx::query("DELETE FROM ethereum_blocks WHERE block_number = 42")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+    }
+}
 }

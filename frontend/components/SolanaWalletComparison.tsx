@@ -159,6 +159,7 @@ export default function SolanaWalletComparison() {
     setLeftResult(null);
     setRightResult(null);
     setSelectedEdge(null);
+    setSelectedPathIndex(null);
     try {
       const [leftTrace, rightTrace] = await Promise.all([
         traceSolanaAddress(left, 2, 50),

@@ -21,6 +21,70 @@ pub struct SignatureRecord {
     pub succeeded: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IndexedSignature {
+    pub signature: String,
+    pub slot: i64,
+    pub succeeded: bool,
+    pub provider: String,
+    pub observed_at: String,
+}
+
+fn validate_page(
+    cluster: &str,
+    address: &str,
+    provider: &str,
+    expected_before: Option<&str>,
+    next_before: Option<&str>,
+    exhausted: bool,
+    signatures: &[SignatureRecord],
+) -> Result<()> {
+    if !["mainnet-beta", "devnet", "testnet"].contains(&cluster)
+        || address.is_empty()
+        || provider.is_empty()
+        || (exhausted && next_before.is_some())
+        || (!exhausted && next_before.is_none())
+        || (next_before.is_some() && next_before == expected_before)
+        || signatures.iter().any(|record| record.slot < 0 || record.signature.is_empty())
+    {
+        bail!("invalid Solana address-history page");
+    }
+    Ok(())
+}
+
+pub async fn recent_signatures(
+    pool: &PgPool,
+    cluster: &str,
+    address: &str,
+    limit: u64,
+) -> Result<Vec<IndexedSignature>> {
+    if !(1..=500).contains(&limit) {
+        bail!("invalid Solana address-history result limit");
+    }
+    let rows = sqlx::query_as::<_, (String, i64, bool, String, String)>(
+        "SELECT signature, slot, succeeded, provider, observed_at::text
+         FROM solana_address_history_signatures
+         WHERE cluster = $1 AND address = $2
+         ORDER BY slot DESC, signature DESC
+         LIMIT $3",
+    )
+    .bind(cluster)
+    .bind(address)
+    .bind(i64::try_from(limit)?)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(signature, slot, succeeded, provider, observed_at)| IndexedSignature {
+            signature,
+            slot,
+            succeeded,
+            provider,
+            observed_at,
+        })
+        .collect())
+}
+
 pub async fn checkpoint(
     pool: &PgPool,
     cluster: &str,
@@ -73,16 +137,15 @@ pub async fn persist_page(
     exhausted: bool,
     signatures: &[SignatureRecord],
 ) -> Result<AddressHistoryCheckpoint> {
-    if !["mainnet-beta", "devnet", "testnet"].contains(&cluster)
-        || address.is_empty()
-        || provider.is_empty()
-        || (exhausted && next_before.is_some())
-        || (!exhausted && next_before.is_none())
-        || (next_before.is_some() && next_before == expected_before)
-        || signatures.iter().any(|record| record.slot < 0 || record.signature.is_empty())
-    {
-        bail!("invalid Solana address-history page");
-    }
+    validate_page(
+        cluster,
+        address,
+        provider,
+        expected_before,
+        next_before,
+        exhausted,
+        signatures,
+    )?;
 
     let mut tx = pool.begin().await?;
     let lock_key = format!("{cluster}:{address}");
@@ -182,25 +245,93 @@ mod tests {
         assert!(validate_page("devnet", "address", "rpc", None, None, true, &[invalid]).is_err());
     }
 
-    fn validate_page(
-        cluster: &str,
-        address: &str,
-        provider: &str,
-        expected_before: Option<&str>,
-        next_before: Option<&str>,
-        exhausted: bool,
-        signatures: &[SignatureRecord],
-    ) -> Result<()> {
-        if !["mainnet-beta", "devnet", "testnet"].contains(&cluster)
-            || address.is_empty()
-            || provider.is_empty()
-            || (exhausted && next_before.is_some())
-            || (!exhausted && next_before.is_none())
-            || (next_before.is_some() && next_before == expected_before)
-            || signatures.iter().any(|record| record.slot < 0 || record.signature.is_empty())
-        {
-            bail!("invalid Solana address-history page");
-        }
-        Ok(())
+    #[tokio::test]
+    async fn persisted_pages_resume_and_deduplicate_signatures() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&database_url)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/0005_solana_address_history.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let suffix = format!("{}-{}", std::process::id(), uuid_suffix());
+        let address = format!("history-address-{suffix}");
+        let first = SignatureRecord {
+            signature: format!("history-signature-{suffix}"),
+            slot: 100,
+            succeeded: true,
+        };
+        let page_one = persist_page(
+            &pool,
+            "devnet",
+            &address,
+            "rpc.example.test",
+            None,
+            Some("history-cursor"),
+            false,
+            std::slice::from_ref(&first),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page_one.pages_indexed, 1);
+        assert_eq!(page_one.signatures_indexed, 1);
+        assert_eq!(page_one.next_before.as_deref(), Some("history-cursor"));
+
+        assert!(
+            persist_page(
+                &pool,
+                "devnet",
+                &address,
+                "rpc.example.test",
+                None,
+                Some("history-cursor"),
+                false,
+                std::slice::from_ref(&first),
+            )
+            .await
+            .is_err()
+        );
+
+        let page_two = persist_page(
+            &pool,
+            "devnet",
+            &address,
+            "rpc.example.test",
+            Some("history-cursor"),
+            None,
+            true,
+            std::slice::from_ref(&first),
+        )
+        .await
+        .unwrap();
+        assert_eq!(page_two.pages_indexed, 2);
+        assert_eq!(page_two.signatures_indexed, 1);
+        assert!(page_two.exhausted);
+
+        let indexed = recent_signatures(&pool, "devnet", &address, 10)
+            .await
+            .unwrap();
+        assert_eq!(indexed.len(), 1);
+        assert_eq!(indexed[0].signature, first.signature);
+
+        sqlx::query("DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1")
+            .bind(&address)
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
     }
+
+    fn uuid_suffix() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
+    }
+
 }

@@ -3,6 +3,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::rpc::RpcClient;
+use sqlx::PgPool;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Block {
@@ -43,6 +44,129 @@ impl std::fmt::Display for BlockNotFound {
 }
 
 impl std::error::Error for BlockNotFound {}
+
+/// Persist a fully parsed block atomically. A different hash at the same height
+/// replaces the prior block, allowing indexed data to follow a canonical reorg.
+pub async fn persist_block(pool: &PgPool, block: &Block) -> Result<()> {
+    if block.transaction_count != block.transactions.len() {
+        bail!("block transaction count does not match parsed transactions");
+    }
+
+    let block_number = i64::try_from(block.block_number)?;
+    let timestamp = i64::try_from(block.timestamp)?;
+    let gas_limit = i64::try_from(block.gas_limit)?;
+    let gas_used = i64::try_from(block.gas_used)?;
+    let transaction_count = i32::try_from(block.transactions.len())?;
+
+    let mut seen_hashes = std::collections::HashSet::with_capacity(block.transactions.len());
+    let mut seen_indices = std::collections::HashSet::with_capacity(block.transactions.len());
+    for transaction in &block.transactions {
+        if transaction.hash.trim().is_empty()
+            || transaction.from_address.trim().is_empty()
+            || !is_hex_quantity(&transaction.value)
+            || !is_hex_quantity(&transaction.gas)
+            || transaction
+                .gas_price
+                .as_deref()
+                .is_some_and(|value| !is_hex_quantity(value))
+            || transaction
+                .max_fee_per_gas
+                .as_deref()
+                .is_some_and(|value| !is_hex_quantity(value))
+            || transaction
+                .max_priority_fee_per_gas
+                .as_deref()
+                .is_some_and(|value| !is_hex_quantity(value))
+            || transaction.input.as_deref().is_some_and(|input| {
+                !input.starts_with("0x")
+                    || input.len() % 2 != 0
+                    || !input[2..].bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            || !seen_hashes.insert(transaction.hash.as_str())
+            || !seen_indices.insert(transaction.transaction_index)
+        {
+            bail!("invalid or duplicate Ethereum block transaction");
+        }
+        i64::try_from(transaction.nonce)?;
+        i32::try_from(transaction.transaction_index)?;
+    }
+
+    let mut tx = pool.begin().await?;
+
+    sqlx::query(
+        "DELETE FROM ethereum_blocks
+         WHERE block_number = $1 AND block_hash <> $2",
+    )
+    .bind(block_number)
+    .bind(&block.hash)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO ethereum_blocks
+         (block_number, block_hash, parent_hash, timestamp, miner,
+          gas_limit, gas_used, transaction_count)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (block_number) DO UPDATE SET
+           block_hash = EXCLUDED.block_hash,
+           parent_hash = EXCLUDED.parent_hash,
+           timestamp = EXCLUDED.timestamp,
+           miner = EXCLUDED.miner,
+           gas_limit = EXCLUDED.gas_limit,
+           gas_used = EXCLUDED.gas_used,
+           transaction_count = EXCLUDED.transaction_count,
+           indexed_at = NOW()",
+    )
+    .bind(block_number)
+    .bind(&block.hash)
+    .bind(&block.parent_hash)
+    .bind(timestamp)
+    .bind(&block.miner)
+    .bind(gas_limit)
+    .bind(gas_used)
+    .bind(transaction_count)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("DELETE FROM ethereum_block_transactions WHERE block_number = $1")
+        .bind(block_number)
+        .execute(&mut *tx)
+        .await?;
+
+    for transaction in &block.transactions {
+        sqlx::query(
+            "INSERT INTO ethereum_block_transactions
+             (transaction_hash, block_number, transaction_index, from_address,
+              to_address, value, gas, gas_price, max_fee_per_gas,
+              max_priority_fee_per_gas, input, transaction_type, nonce)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+        )
+        .bind(&transaction.hash)
+        .bind(block_number)
+        .bind(i32::try_from(transaction.transaction_index)?)
+        .bind(&transaction.from_address)
+        .bind(&transaction.to_address)
+        .bind(&transaction.value)
+        .bind(&transaction.gas)
+        .bind(&transaction.gas_price)
+        .bind(&transaction.max_fee_per_gas)
+        .bind(&transaction.max_priority_fee_per_gas)
+        .bind(&transaction.input)
+        .bind(&transaction.transaction_type)
+        .bind(i64::try_from(transaction.nonce)?)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
+    Ok(())
+}
+
+fn is_hex_quantity(value: &str) -> bool {
+    value
+        .strip_prefix("0x")
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
 
 pub async fn index_block(rpc: &RpcClient, block_number: u64) -> Result<Block> {
     let block_tag = format!("0x{block_number:x}");

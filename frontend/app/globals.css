@@ -1916,3 +1916,24 @@ html[data-theme="black"] .theme-option.selected { background: #303039; color: #f
 @media (max-width: 600px) {
   .theme-picker { margin-top: 4px; }
 }
+
+
+/* Ensure the workspace title remains readable in every appearance. */
+html[data-theme="light"] .sidebar .workspace-label-copy .workspace-name {
+  color: #263b30 !important;
+}
+html[data-theme="green"] .sidebar .workspace-label-copy .workspace-name {
+  color: #e5eee8 !important;
+}
+html[data-theme="black"] .sidebar .workspace-label-copy .workspace-name {
+  color: #f4f4f5 !important;
+}
+html[data-theme="light"] .sidebar .workspace-label-copy small {
+  color: #68766d;
+}
+html[data-theme="green"] .sidebar .workspace-label-copy small {
+  color: #aab8ae;
+}
+html[data-theme="black"] .sidebar .workspace-label-copy small {
+  color: #b4b4bc;
+}

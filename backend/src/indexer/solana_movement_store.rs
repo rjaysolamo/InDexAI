@@ -74,6 +74,38 @@ pub async fn pending_decodes(
         .collect())
 }
 
+/// Addresses with an indexed copy of this signature, ordered deterministically.
+pub async fn indexed_addresses_for_signature(
+    pool: &PgPool,
+    cluster: &str,
+    signature: &str,
+    limit: u64,
+) -> Result<Vec<String>> {
+    if cluster.trim().is_empty() || signature.trim().is_empty() || !(1..=100).contains(&limit) {
+        bail!("invalid Solana signature recovery scope");
+    }
+
+    sqlx::query_scalar::<_, String>(
+        "SELECT history.address
+         FROM solana_address_history_signatures AS history
+         LEFT JOIN solana_address_movement_decodes AS decoded
+           ON decoded.cluster = history.cluster
+          AND decoded.address = history.address
+          AND decoded.signature = history.signature
+         WHERE history.cluster = $1
+           AND history.signature = $2
+           AND decoded.signature IS NULL
+         ORDER BY history.address ASC
+         LIMIT $3",
+    )
+    .bind(cluster)
+    .bind(signature)
+    .bind(i64::try_from(limit)?)
+    .fetch_all(pool)
+    .await
+    .map_err(Into::into)
+}
+
 /// Count undecoded signatures currently deferred by an unresolved metadata gap.
 pub async fn deferred_decodes(pool: &PgPool, cluster: &str, address: &str) -> Result<i64> {
     let count = sqlx::query_scalar::<_, i64>(
@@ -327,8 +359,79 @@ mod tests {
             .unwrap();
         }
 
+        let indexed_addresses =
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 100)
+                .await
+                .unwrap();
+        assert_eq!(indexed_addresses, vec![address.clone()]);
+        assert!(
+            indexed_addresses_for_signature(&pool, "", &blocked_signature, 100)
+                .await
+                .is_err()
+        );
+        assert!(
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 101)
+                .await
+                .is_err()
+        );
+
+        let second_address = format!("decode-address-next-{suffix}");
+        sqlx::query(
+            "INSERT INTO solana_address_history_checkpoints (cluster, address, provider)
+             VALUES ('devnet', $1, 'rpc.example.test')",
+        )
+        .bind(&second_address)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO solana_address_history_signatures
+             (cluster, address, signature, slot, succeeded, provider)
+             VALUES ('devnet', $1, $2, 20, TRUE, 'rpc.example.test')",
+        )
+        .bind(&second_address)
+        .bind(&blocked_signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 100)
+                .await
+                .unwrap(),
+            vec![address.clone(), second_address.clone()]
+        );
+        assert!(
+            persist_decoded(
+                &pool,
+                "devnet",
+                &address,
+                &blocked_signature,
+                "rpc.example.test",
+                &[],
+            )
+            .await
+            .unwrap()
+        );
+        assert_eq!(
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 100)
+                .await
+                .unwrap(),
+            vec![second_address.clone()]
+        );
+
         let initial = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
-        assert_eq!(initial[0].signature, blocked_signature);
+        assert_eq!(initial[0].signature, available_signature);
+
+        sqlx::query(
+            "DELETE FROM solana_address_movement_decodes
+             WHERE cluster = 'devnet' AND address = $1 AND signature = $2",
+        )
+        .bind(&address)
+        .bind(&blocked_signature)
+        .execute(&pool)
+        .await
+        .unwrap();
 
         crate::indexer::solana_metadata_gaps::record(
             &pool,
@@ -368,6 +471,11 @@ mod tests {
 
         sqlx::query("DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1")
             .bind(&address)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1")
+            .bind(&second_address)
             .execute(&pool)
             .await
             .unwrap();

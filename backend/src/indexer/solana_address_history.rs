@@ -308,6 +308,11 @@ mod tests {
             .connect(&database_url)
             .await
             .unwrap();
+        let mut connection = pool.acquire().await.unwrap();
+        sqlx::query("SELECT pg_advisory_lock(712345678901)")
+            .execute(&mut *connection)
+            .await
+            .unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/0005_solana_address_history.sql"
         ))
@@ -380,6 +385,13 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let unlocked: bool =
+            sqlx::query_scalar("SELECT pg_advisory_unlock(712345678901)")
+                .fetch_one(&mut *connection)
+                .await
+                .unwrap();
+        assert!(unlocked);
+        drop(connection);
         pool.close().await;
     }
 

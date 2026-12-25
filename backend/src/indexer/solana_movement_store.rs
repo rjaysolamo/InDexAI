@@ -269,3 +269,125 @@ pub async fn recent_movements(
         )
         .collect())
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+
+    #[tokio::test]
+    async fn unresolved_metadata_gap_does_not_starve_later_signatures() {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&database_url)
+            .await
+            .unwrap();
+
+        let mut lock = pool.acquire().await.unwrap();
+        sqlx::query("SELECT pg_advisory_lock(712345678901)")
+            .execute(&mut *lock)
+            .await
+            .unwrap();
+
+        for migration in [
+            include_str!("../../migrations/0001_solana_observations.sql"),
+            include_str!("../../migrations/0002_solana_metadata_gaps.sql"),
+            include_str!("../../migrations/0003_solana_malformed_metadata_gaps.sql"),
+            include_str!("../../migrations/0004_solana_recovered_metadata.sql"),
+            include_str!("../../migrations/0005_solana_address_history.sql"),
+            include_str!("../../migrations/0006_solana_address_movements.sql"),
+        ] {
+            sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+        }
+
+        let suffix = format!("{}-{}", std::process::id(), test_suffix());
+        let address = format!("decode-address-{suffix}");
+        let blocked_signature = format!("blocked-signature-{suffix}");
+        let available_signature = format!("available-signature-{suffix}");
+
+        sqlx::query(
+            "INSERT INTO solana_address_history_checkpoints (cluster, address, provider)
+             VALUES ('devnet', $1, 'rpc.example.test')",
+        )
+        .bind(&address)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for (signature, slot) in [(&blocked_signature, 20_i64), (&available_signature, 10_i64)] {
+            sqlx::query(
+                "INSERT INTO solana_address_history_signatures
+                 (cluster, address, signature, slot, succeeded, provider)
+                 VALUES ('devnet', $1, $2, $3, TRUE, 'rpc.example.test')",
+            )
+            .bind(&address)
+            .bind(signature)
+            .bind(slot)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let initial = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
+        assert_eq!(initial[0].signature, blocked_signature);
+
+        crate::indexer::solana_metadata_gaps::record(
+            &pool,
+            "devnet",
+            &blocked_signature,
+            "rpc.example.test",
+            StatusCode::BAD_GATEWAY,
+            false,
+        )
+        .await
+        .unwrap();
+
+        let next = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].signature, available_signature);
+        assert_eq!(deferred_decodes(&pool, "devnet", &address).await.unwrap(), 1);
+
+        crate::indexer::solana_metadata_gaps::resolve_with_metadata(
+            &pool,
+            "devnet",
+            &blocked_signature,
+            r#"{"slot":20}"#,
+        )
+        .await
+        .unwrap();
+
+        let recovered = pending_decodes(&pool, "devnet", &address, 2)
+            .await
+            .unwrap();
+        assert_eq!(recovered.len(), 2);
+        assert_eq!(recovered[0].signature, blocked_signature);
+        assert_eq!(deferred_decodes(&pool, "devnet", &address).await.unwrap(), 0);
+
+        sqlx::query("DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1")
+            .bind(&address)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature = $1")
+            .bind(&blocked_signature)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        sqlx::query("SELECT pg_advisory_unlock(712345678901)")
+            .execute(&mut *lock)
+            .await
+            .unwrap();
+        pool.close().await;
+    }
+
+    fn test_suffix() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
+    }
+}

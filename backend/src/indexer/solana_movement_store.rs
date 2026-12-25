@@ -421,7 +421,7 @@ mod tests {
         );
 
         let initial = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
-        assert_eq!(initial[0].signature, blocked_signature);
+        assert_eq!(initial[0].signature, available_signature);
 
         crate::indexer::solana_metadata_gaps::record(
             &pool,

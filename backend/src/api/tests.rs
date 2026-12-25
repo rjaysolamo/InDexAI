@@ -229,9 +229,13 @@ async fn ethereum_address_history_requires_database_storage() {
     .await
     .into_response();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let maximum_range = index_ethereum_block_range(State(state), Path((0, 99)))
+        .await
+        .into_response();
+    assert_eq!(maximum_range.status(), StatusCode::SERVICE_UNAVAILABLE);
     task.abort();
 }
-
 
 #[tokio::test]
 async fn ethereum_block_range_indexer_rejects_invalid_ranges_before_database_access() {

@@ -67,7 +67,10 @@ async fn main() -> Result<()> {
         ),
     }
 
-    let app_state = TransactionApiState { rpc: rpc.clone() };
+    let app_state = TransactionApiState {
+        rpc: rpc.clone(),
+        pool: Some(pool.clone()),
+    };
     let connections = chains::Connections::from_env().with_pool(pool.clone());
     tokio::spawn(connections.clone().run_metadata_gap_worker());
 

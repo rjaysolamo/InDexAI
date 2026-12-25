@@ -9,6 +9,7 @@ use crate::{indexer::transactions::get_transaction, rpc::RpcClient};
 #[derive(Clone)]
 pub struct TransactionApiState {
     pub rpc: RpcClient,
+    pub pool: Option<sqlx::PgPool>,
 }
 
 #[derive(Debug, Serialize)]

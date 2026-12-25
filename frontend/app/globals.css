@@ -1937,3 +1937,26 @@ html[data-theme="green"] .sidebar .workspace-label-copy small {
 html[data-theme="black"] .sidebar .workspace-label-copy small {
   color: #b4b4bc;
 }
+
+
+/* Match the workspace identity card surface to the selected dark theme. */
+html[data-theme="black"] .sidebar .workspace-label {
+  background: #222228;
+  border-color: #3b3b44;
+}
+html[data-theme="black"] .sidebar .workspace-label-copy .workspace-name {
+  color: #ffffff !important;
+}
+html[data-theme="black"] .sidebar .workspace-label-copy small {
+  color: #b4b4bc !important;
+}
+html[data-theme="green"] .sidebar .workspace-label {
+  background: #1b2a22;
+  border-color: #304338;
+}
+html[data-theme="green"] .sidebar .workspace-label-copy .workspace-name {
+  color: #f0f7f1 !important;
+}
+html[data-theme="green"] .sidebar .workspace-label-copy small {
+  color: #b5c5b9 !important;
+}

@@ -1,21 +1,25 @@
-use crate::indexer::blocks::index_block;
-use axum::{Json, extract::Path};
-use serde::Serialize;
+use crate::indexer::blocks::{Block, BlockNotFound, index_block};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 
-#[derive(Debug, Serialize)]
-pub struct BlockResponse {
-    pub block_number: u64,
-    pub message: String,
-}
+use super::{error::ApiError, transactions::TransactionApiState};
 
 pub async fn get_block(
+    State(state): State<TransactionApiState>,
     Path(block_number): Path<u64>,
-) -> Result<Json<BlockResponse>, super::error::ApiError> {
-    let number = index_block(block_number).await.map_err(|error| {
-        super::error::ApiError(axum::http::StatusCode::BAD_REQUEST, error.to_string())
-    })?;
-    Ok(Json(BlockResponse {
-        block_number: number,
-        message: "Block request validated. Block indexing is not implemented yet.".into(),
-    }))
+) -> Result<Json<Block>, ApiError> {
+    match index_block(&state.rpc, block_number).await {
+        Ok(block) => Ok(Json(block)),
+        Err(error) if error.downcast_ref::<BlockNotFound>().is_some() => Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "Ethereum block not found. The provider may not retain this block.".into(),
+        )),
+        Err(_) => Err(ApiError(
+            StatusCode::BAD_GATEWAY,
+            "Ethereum block provider request failed. Please try again.".into(),
+        )),
+    }
 }

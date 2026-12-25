@@ -34,6 +34,28 @@ async fn provider(result: serde_json::Value) -> (TransactionApiState, tokio::tas
     )
 }
 
+fn sample_block() -> serde_json::Value {
+    json!({
+        "number": "0x1",
+        "hash": format!("0x{}", "a".repeat(64)),
+        "parentHash": format!("0x{}", "b".repeat(64)),
+        "timestamp": "0x65a0",
+        "miner": format!("0x{}", "c".repeat(40)),
+        "gasLimit": "0x1c9c380",
+        "gasUsed": "0x5208",
+        "transactions": [{
+            "hash": format!("0x{}", "d".repeat(64)),
+            "from": format!("0x{}", "e".repeat(40)),
+            "to": format!("0x{}", "f".repeat(40)),
+            "value": "0xde0b6b3a7640000",
+            "gas": "0x5208",
+            "gasPrice": "0x3b9aca00",
+            "nonce": "0x2",
+            "transactionIndex": "0x0"
+        }]
+    })
+}
+
 #[tokio::test]
 async fn provider_failures_are_errors_not_empty_successes() {
     let (state, task) =
@@ -41,6 +63,13 @@ async fn provider_failures_are_errors_not_empty_successes() {
     let hash = format!("0x{}", "1".repeat(64));
     assert_eq!(
         get_transaction_handler(State(state.clone()), Path(hash.clone()))
+            .await
+            .into_response()
+            .status(),
+        StatusCode::BAD_GATEWAY
+    );
+    assert_eq!(
+        get_block(State(state.clone()), Path(1))
             .await
             .into_response()
             .status(),
@@ -97,6 +126,45 @@ async fn missing_transaction_is_distinct_from_provider_failure() {
 }
 
 #[tokio::test]
+async fn block_endpoint_returns_metadata_and_full_transactions() {
+    let (state, task) = provider(json!({"result":sample_block()})).await;
+    let response = get_block(State(state), Path(1)).await.into_response();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 16_384)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    assert_eq!(body["block_number"], 1);
+    assert_eq!(body["transaction_count"], 1);
+    assert_eq!(body["transactions"][0]["nonce"], 2);
+    assert_eq!(
+        body["transactions"][0]["hash"],
+        format!("0x{}", "d".repeat(64))
+    );
+    task.abort();
+}
+
+#[tokio::test]
+async fn missing_block_returns_not_found() {
+    let (state, task) = provider(json!({"result":null})).await;
+    let response = get_block(State(state), Path(1)).await.into_response();
+
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    task.abort();
+}
+
+#[tokio::test]
+async fn malformed_block_response_returns_bad_gateway() {
+    let (state, task) = provider(json!({"result":{"number":"0x1"}})).await;
+    let response = get_block(State(state), Path(1)).await.into_response();
+
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    task.abort();
+}
+
+#[tokio::test]
 async fn empty_scan_is_a_success_and_invalid_ranges_are_rejected() {
     let (state, task) = provider(json!({"result":[]})).await;
     let response = scan_erc20(State(state.clone()), Path((0, 99)))
@@ -112,14 +180,6 @@ async fn empty_scan_is_a_success_and_invalid_ranges_are_rejected() {
             StatusCode::BAD_REQUEST
         );
     }
-    assert_eq!(
-        get_block(Path(0)).await.into_response().status(),
-        StatusCode::BAD_REQUEST
-    );
-    assert_eq!(
-        get_block(Path(1)).await.into_response().status(),
-        StatusCode::OK
-    );
     task.abort();
 }
 

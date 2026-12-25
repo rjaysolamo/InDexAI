@@ -1,15 +1,33 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { traceSolanaAddress, type SolanaTraceResult } from "@/lib/api";
+import { traceSolanaAddress, type SolanaTraceEdge, type SolanaTraceResult } from "@/lib/api";
 import { validIdentifier } from "@/lib/chains";
+
+type Side = "A" | "B";
+type VisualNode = { address: string; x: number; y: number; depth: number; sides: Side[] };
 
 function shortAddress(value: string) {
   return value.length > 20 ? `${value.slice(0, 9)}…${value.slice(-7)}` : value;
 }
 
-function evidenceKey(edge: SolanaTraceResult["edges"][number]) {
+function formatAmount(raw: string, decimals: number | null) {
+  if (decimals === null || !/^\d+$/.test(raw) || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) return raw;
+  const normalized = raw.replace(/^0+(?=\d)/, "");
+  if (decimals === 0) return normalized;
+  const padded = normalized.padStart(decimals + 1, "0");
+  const split = padded.length - decimals;
+  const fraction = padded.slice(split).replace(/0+$/, "");
+  return fraction ? `${padded.slice(0, split)}.${fraction}` : padded.slice(0, split);
+}
+
+function evidenceKey(edge: SolanaTraceEdge) {
   return `${edge.signature}:${edge.instruction_index}:${edge.inner_instruction_index ?? "outer"}:${edge.source}:${edge.destination}`;
+}
+
+function assetLabel(edge: SolanaTraceEdge) {
+  if (edge.kind === "native_transfer") return "SOL";
+  return edge.mint ? shortAddress(edge.mint) : "Token";
 }
 
 export default function SolanaWalletComparison() {
@@ -17,6 +35,7 @@ export default function SolanaWalletComparison() {
   const [rightAddress, setRightAddress] = useState("");
   const [leftResult, setLeftResult] = useState<SolanaTraceResult | null>(null);
   const [rightResult, setRightResult] = useState<SolanaTraceResult | null>(null);
+  const [selectedEdge, setSelectedEdge] = useState<{ side: Side; index: number } | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -25,17 +44,67 @@ export default function SolanaWalletComparison() {
 
   const comparison = useMemo(() => {
     if (!leftResult || !rightResult) return null;
-    const counterparties = (result: SolanaTraceResult) => {
-      const root = result.root;
-      return new Set(result.edges.flatMap((edge) => [edge.source, edge.destination]).filter((address) => address !== root));
+    const collect = (result: SolanaTraceResult) => new Set(
+      result.edges.flatMap((edge) => [edge.source, edge.destination]).filter((address) => address !== result.root),
+    );
+    const leftSet = collect(leftResult);
+    const rightSet = collect(rightResult);
+    const shared = new Set([...leftSet].filter((address) => rightSet.has(address)));
+    const rightKeys = new Set(rightResult.edges.map(evidenceKey));
+    const matching = leftResult.edges.filter((edge) => rightKeys.has(evidenceKey(edge)));
+    const nodes = new Map<string, VisualNode>();
+    const addTraceNodes = (result: SolanaTraceResult, side: Side, rootY: number) => {
+      const depths = new Map<string, number>([[result.root, 0]]);
+      for (const edge of result.edges) {
+        depths.set(edge.source, Math.min(depths.get(edge.source) ?? edge.depth - 1, edge.depth - 1));
+        depths.set(edge.destination, Math.min(depths.get(edge.destination) ?? edge.depth, edge.depth));
+      }
+      const columns = new Map<number, string[]>();
+      for (const [address, depth] of depths) {
+        if (shared.has(address) && address !== result.root) continue;
+        const values = columns.get(depth) ?? [];
+        values.push(address);
+        columns.set(depth, values);
+      }
+      for (const [depth, addresses] of columns) {
+        addresses.sort();
+        addresses.forEach((address, index) => {
+          const existing = nodes.get(address);
+          if (existing) {
+            if (!existing.sides.includes(side)) existing.sides.push(side);
+            return;
+          }
+          const laneOffset = side === "A" ? -1 : 1;
+          const y = depth === 0 ? rootY : rootY + (index - (addresses.length - 1) / 2) * 92;
+          nodes.set(address, { address, depth, x: 70 + depth * 260, y, sides: [side] });
+          if (depth > 0 && shared.has(address)) nodes.set(address, { address, depth, x: 70 + depth * 260, y: 230 + laneOffset * 0, sides: [side] });
+        });
+      }
     };
-    const leftCounterparties = counterparties(leftResult);
-    const rightCounterparties = counterparties(rightResult);
-    const sharedCounterparties = [...leftCounterparties].filter((address) => rightCounterparties.has(address)).sort();
-    const rightEvidence = new Set(rightResult.edges.map(evidenceKey));
-    const overlappingEvidence = leftResult.edges.filter((edge) => rightEvidence.has(evidenceKey(edge)));
-    return { sharedCounterparties, overlappingEvidence };
+    addTraceNodes(leftResult, "A", 125);
+    addTraceNodes(rightResult, "B", 345);
+    for (const address of shared) {
+      const depth = Math.min(
+        ...[leftResult, rightResult].flatMap((result) => result.edges
+          .filter((edge) => edge.source === address || edge.destination === address)
+          .map((edge) => edge.source === address ? edge.depth - 1 : edge.depth)),
+      );
+      nodes.set(address, { address, depth: Number.isFinite(depth) ? depth : 1, x: 590, y: 235 + (nodes.size % 3 - 1) * 82, sides: ["A", "B"] });
+    }
+    const positionEdge = (edge: SolanaTraceEdge, side: Side, index: number) => {
+      const source = nodes.get(edge.source);
+      const destination = nodes.get(edge.destination);
+      if (!source || !destination) return null;
+      return { edge, side, index, source, destination };
+    };
+    const edges = [
+      ...leftResult.edges.map((edge, index) => positionEdge(edge, "A", index)),
+      ...rightResult.edges.map((edge, index) => positionEdge(edge, "B", index)),
+    ].filter((item): item is NonNullable<typeof item> => item !== null);
+    return { shared, matching, nodes: [...nodes.values()], edges };
   }, [leftResult, rightResult]);
+
+  const selected = selectedEdge && (selectedEdge.side === "A" ? leftResult?.edges[selectedEdge.index] : rightResult?.edges[selectedEdge.index]);
 
   async function compareWallets() {
     const left = leftAddress.trim();
@@ -52,6 +121,7 @@ export default function SolanaWalletComparison() {
     setLoading(true);
     setLeftResult(null);
     setRightResult(null);
+    setSelectedEdge(null);
     try {
       const [leftTrace, rightTrace] = await Promise.all([
         traceSolanaAddress(left, 2, 50),
@@ -72,12 +142,12 @@ export default function SolanaWalletComparison() {
   return (
     <section className="panel">
       <div className="panel-heading">
-        <h2>Wallet comparison</h2>
+        <h2>Wallet relationship visualizer</h2>
         <span className="tag">Solana · evidence only</span>
       </div>
       <div className="panel-body space-y-4">
         <p className="muted text-sm">
-          Compare two bounded outgoing traces to find addresses and transfer records present in both results. This does not establish common ownership, coordination, or intent.
+          Trace two wallets and inspect their returned transfer networks together. Shared nodes are highlighted; the visualization does not establish common ownership or intent.
         </p>
         <div className="grid gap-3 md:grid-cols-2">
           <label className="space-y-1">
@@ -90,71 +160,158 @@ export default function SolanaWalletComparison() {
           </label>
         </div>
         <button type="button" className="button primary" disabled={loading || !leftValid || !rightValid} onClick={compareWallets}>
-          {loading ? "Comparing traces…" : "Compare wallets"}
+          {loading ? "Building relationship graph…" : "Visualize wallet relationship"}
         </button>
         {error && <p className="field-error" role="alert">{error}</p>}
+
         {comparison && leftResult && rightResult && (
           <div className="space-y-4" aria-live="polite">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border p-3">
-                <p className="muted text-xs">Wallet A · {shortAddress(leftResult.root)}</p>
-                <p className="text-xl font-semibold">{leftResult.edges.length} transfers</p>
-                <p className="muted text-xs">{leftResult.visited_addresses.length} visited addresses · depth {leftResult.max_depth}{leftResult.truncated ? " · truncated" : ""}</p>
-              </div>
-              <div className="rounded-lg border p-3">
-                <p className="muted text-xs">Wallet B · {shortAddress(rightResult.root)}</p>
-                <p className="text-xl font-semibold">{rightResult.edges.length} transfers</p>
-                <p className="muted text-xs">{rightResult.visited_addresses.length} visited addresses · depth {rightResult.max_depth}{rightResult.truncated ? " · truncated" : ""}</p>
-              </div>
+            <div className="flex flex-wrap gap-3 text-sm">
+              <span className="tag">Wallet A · {leftResult.edges.length} transfers</span>
+              <span className="tag">Wallet B · {rightResult.edges.length} transfers</span>
+              <span className="tag">{comparison.shared.size} shared nodes</span>
+              <span className="tag">{comparison.matching.length} identical records</span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border p-3">
-                <p className="muted text-sm">Shared counterparties</p>
-                <p className="text-2xl font-semibold">{comparison.sharedCounterparties.length}</p>
-              </div>
-              <div className="rounded-lg border p-3">
-                <p className="muted text-sm">Identical transfer evidence</p>
-                <p className="text-2xl font-semibold">{comparison.overlappingEvidence.length}</p>
-              </div>
+
+            <div className="flex flex-wrap gap-4 text-xs muted">
+              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> Wallet A network</span>
+              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Wallet B network</span>
+              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Shared counterparty</span>
             </div>
-            <div className="space-y-2">
-              <h3 className="font-semibold">Shared counterparties</h3>
-              {comparison.sharedCounterparties.length ? (
-                <ul className="space-y-2">
-                  {comparison.sharedCounterparties.map((address) => (
-                    <li key={address} className="rounded border p-2">
-                      <code className="break-all text-sm" title={address}>{address}</code>
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="muted text-sm">No shared counterparty appears in both returned traces.</p>}
+
+            <div className="overflow-x-auto rounded-lg border">
+              <svg
+                role="group"
+                aria-label="Combined Solana wallet relationship graph"
+                viewBox="0 0 900 500"
+                width="900"
+                height="500"
+                className="block"
+              >
+                <defs>
+                  <marker id="wallet-compare-arrow-a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                    <path d="M0,0 L0,6 L7,3 z" fill="#3b82f6" />
+                  </marker>
+                  <marker id="wallet-compare-arrow-b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                    <path d="M0,0 L0,6 L7,3 z" fill="#10b981" />
+                  </marker>
+                </defs>
+                <text x="70" y="28" fill="currentColor" fontSize="12" fontWeight="700">ROOT WALLETS</text>
+                <text x="330" y="28" fill="currentColor" fontSize="12" fontWeight="700">TRACE COUNTERPARTIES</text>
+                <text x="590" y="28" fill="currentColor" fontSize="12" fontWeight="700">SHARED NETWORK</text>
+                {comparison.edges.map(({ edge, side, index, source, destination }) => {
+                  const isSelected = selectedEdge?.side === side && selectedEdge.index === index;
+                  const color = side === "A" ? "#3b82f6" : "#10b981";
+                  const sx = source.x + 76;
+                  const sy = source.y;
+                  const tx = destination.x - 76;
+                  const ty = destination.y;
+                  const bend = Math.max(30, (tx - sx) / 2);
+                  return (
+                    <g
+                      key={`${side}-${evidenceKey(edge)}-${index}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Inspect Wallet ${side} transfer ${shortAddress(edge.source)} to ${shortAddress(edge.destination)}`}
+                      aria-pressed={isSelected}
+                      onClick={() => setSelectedEdge({ side, index })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedEdge({ side, index });
+                        }
+                      }}
+                      style={{ cursor: "pointer", outline: "none" }}
+                    >
+                      <path
+                        d={`M ${sx} ${sy} C ${sx + bend} ${sy}, ${tx - bend} ${ty}, ${tx} ${ty}`}
+                        fill="none"
+                        stroke={isSelected ? "#f59e0b" : color}
+                        strokeWidth={isSelected ? 3.5 : 1.8}
+                        strokeOpacity={isSelected ? 1 : 0.62}
+                        markerEnd={side === "A" ? "url(#wallet-compare-arrow-a)" : "url(#wallet-compare-arrow-b)"}
+                      />
+                      <title>{`Wallet ${side}: ${edge.source} → ${edge.destination} · ${formatAmount(edge.raw_amount, edge.decimals)} ${assetLabel(edge)} · ${edge.signature}`}</title>
+                    </g>
+                  );
+                })}
+                {comparison.nodes.map((node) => {
+                  const shared = node.sides.length === 2;
+                  const root = node.depth === 0;
+                  const fill = shared ? "#d69e2e" : node.sides[0] === "A" ? "#2563eb" : "#059669";
+                  return (
+                    <g
+                      key={node.address}
+                      role="img"
+                      aria-label={`${shared ? "Shared counterparty" : `Wallet ${node.sides[0]} address`} ${node.address}`}
+                    >
+                      <rect
+                        x={node.x - 76}
+                        y={node.y - 25}
+                        width="152"
+                        height="50"
+                        rx="9"
+                        fill={fill}
+                        fillOpacity={root ? 0.96 : 0.82}
+                        stroke={shared ? "#f6d365" : fill}
+                        strokeWidth={shared ? 3 : 1}
+                      />
+                      <text x={node.x} y={node.y - 5} textAnchor="middle" fill="#ffffff" fontSize="9" fontWeight="700">
+                        {root ? `WALLET ${node.sides[0]} · ROOT` : shared ? "SHARED COUNTERPARTY" : `WALLET ${node.sides[0]} · HOP ${node.depth}`}
+                      </text>
+                      <text x={node.x} y={node.y + 12} textAnchor="middle" fill="#ffffff" fontSize="10">
+                        {shortAddress(node.address)}
+                      </text>
+                      <title>{node.address}</title>
+                    </g>
+                  );
+                })}
+              </svg>
             </div>
-            <div className="space-y-2">
-              <h3 className="font-semibold">Overlapping transfer evidence</h3>
-              {comparison.overlappingEvidence.length ? (
-                <div className="overflow-x-auto">
-                  <table className="data-table w-full">
-                    <thead><tr><th>From</th><th>To</th><th>Signature</th><th>Slot</th><th>Instruction</th></tr></thead>
-                    <tbody>
-                      {comparison.overlappingEvidence.map((edge) => (
-                        <tr key={evidenceKey(edge)}>
-                          <td><code title={edge.source}>{shortAddress(edge.source)}</code></td>
-                          <td><code title={edge.destination}>{shortAddress(edge.destination)}</code></td>
-                          <td><code title={edge.signature}>{shortAddress(edge.signature)}</code></td>
-                          <td>{edge.slot.toLocaleString()}</td>
-                          <td>{edge.instruction_index}{edge.inner_instruction_index === null ? "" : `.${edge.inner_instruction_index}`}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+            {selected && (
+              <div className="rounded-lg border p-3 space-y-3" aria-live="polite">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">Selected transfer · Wallet {selectedEdge?.side}</h3>
+                  <button type="button" className="button secondary" onClick={() => setSelectedEdge(null)}>Clear selection</button>
                 </div>
-              ) : <p className="muted text-sm">No identical transfer record appears in both returned traces.</p>}
+                <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                  <div><dt className="muted">Asset / amount</dt><dd>{formatAmount(selected.raw_amount, selected.decimals)} {assetLabel(selected)}</dd></div>
+                  <div><dt className="muted">Slot · hop</dt><dd>{selected.slot.toLocaleString()} · {selected.depth}</dd></div>
+                  <div><dt className="muted">From</dt><dd className="break-all">{selected.source}</dd></div>
+                  <div><dt className="muted">To</dt><dd className="break-all">{selected.destination}</dd></div>
+                  <div><dt className="muted">Instruction</dt><dd>{selected.instruction_index}{selected.inner_instruction_index === null ? "" : `.${selected.inner_instruction_index}`}</dd></div>
+                  <div><dt className="muted">Provider · observed</dt><dd>{selected.provider} · {new Date(selected.observed_at).toLocaleString()}</dd></div>
+                </dl>
+                <a className="text-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(selected.signature)}?cluster=${encodeURIComponent(leftResult.cluster)}`} target="_blank" rel="noreferrer">
+                  Open transaction in Solana Explorer
+                </a>
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border p-3 space-y-2">
+                <h3 className="font-semibold">Shared counterparties ({comparison.shared.size})</h3>
+                {comparison.shared.size ? [...comparison.shared].sort().map((address) => (
+                  <code key={address} className="block break-all text-xs" title={address}>{address}</code>
+                )) : <p className="muted text-sm">No shared counterparty appears in both returned traces.</p>}
+              </div>
+              <div className="rounded-lg border p-3 space-y-2">
+                <h3 className="font-semibold">Identical transfer evidence ({comparison.matching.length})</h3>
+                {comparison.matching.length ? comparison.matching.map((edge) => (
+                  <div key={evidenceKey(edge)} className="text-xs">
+                    <p>{shortAddress(edge.source)} → {shortAddress(edge.destination)}</p>
+                    <code title={edge.signature}>{shortAddress(edge.signature)}</code>
+                  </div>
+                )) : <p className="muted text-sm">No identical transfer record appears in both returned traces.</p>}
+              </div>
             </div>
+
             {(leftResult.truncated || rightResult.truncated) && (
-              <p className="field-error text-sm">At least one trace was truncated by its configured bounds. The comparison may omit additional counterparties or evidence.</p>
+              <p className="field-error text-sm">At least one trace was truncated. Additional counterparties or transfers may be missing from this visualization.</p>
             )}
             <p className="muted text-xs">
-              Comparison is limited to each wallet’s returned outgoing trace (depth 2, up to 50 edges). Missing or unindexed history can hide connections. Shared counterparties are not proof of shared control.
+              Each side uses the existing outgoing trace (depth 2, up to 50 edges). Only returned persisted evidence is shown. Shared counterparties are investigative leads, not proof of shared control.
             </p>
           </div>
         )}

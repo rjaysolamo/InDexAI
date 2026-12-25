@@ -112,7 +112,7 @@ pub async fn report(
         cluster: cluster.to_owned(),
         provider: provider.to_owned(),
         provider_configured,
-        scope: "persisted_transaction_lookups",
+        scope: "persisted_transaction_and_address_history",
         completeness: "partial",
         history_complete: false,
         finalized_observations,
@@ -187,6 +187,16 @@ mod tests {
         }
 
         let suffix = std::process::id().to_string();
+        let history_address = format!("coverage-address-{suffix}");
+        sqlx::query(
+            "INSERT INTO solana_address_history_checkpoints
+             (cluster, address, provider, next_before, pages_indexed, signatures_indexed, exhausted, last_indexed_at)
+             VALUES ('devnet', $1, 'rpc.example.test', 'coverage-cursor', 2, 7, FALSE, NOW())",
+        )
+        .bind(&history_address)
+        .execute(&pool)
+        .await
+        .unwrap();
         for (signature, slot, commitment, status) in [
             (
                 format!("coverage-a-{suffix}"),
@@ -250,9 +260,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(report.finalized_observations, 2);
-        assert_eq!(report.indexed_addresses, 0);
-        assert_eq!(report.indexed_signatures, 0);
-        assert_eq!(report.active_address_histories, 0);
+        assert_eq!(report.indexed_addresses, 1);
+        assert_eq!(report.indexed_signatures, 7);
+        assert_eq!(report.active_address_histories, 1);
         assert_eq!(report.exhausted_address_histories, 0);
         assert_eq!(report.canonical_observations, 2);
         assert_eq!(report.orphaned_observations, 1);
@@ -269,6 +279,13 @@ mod tests {
         assert!(!report.history_complete);
         assert!(report.pagination_checkpoint.is_none());
 
+        sqlx::query(
+            "DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1",
+        )
+        .bind(&history_address)
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query(
             "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature LIKE $1",
         )

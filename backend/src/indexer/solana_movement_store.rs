@@ -9,7 +9,6 @@ pub struct PendingMovementDecode {
     pub signature: String,
     pub slot: i64,
     pub succeeded: bool,
-    pub provider: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -39,8 +38,8 @@ pub async fn pending_decodes(
         bail!("invalid Solana movement decode batch size");
     }
 
-    let rows = sqlx::query_as::<_, (String, i64, bool, String)>(
-        "SELECT history.signature, history.slot, history.succeeded, history.provider
+    let rows = sqlx::query_as::<_, (String, i64, bool)>(
+        "SELECT history.signature, history.slot, history.succeeded
          FROM solana_address_history_signatures AS history
          LEFT JOIN solana_address_movement_decodes AS decoded
            ON decoded.cluster = history.cluster
@@ -60,11 +59,10 @@ pub async fn pending_decodes(
 
     Ok(rows
         .into_iter()
-        .map(|(signature, slot, succeeded, provider)| PendingMovementDecode {
+        .map(|(signature, slot, succeeded)| PendingMovementDecode {
             signature,
             slot,
             succeeded,
-            provider,
         })
         .collect())
 }

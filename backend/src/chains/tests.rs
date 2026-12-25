@@ -1016,6 +1016,100 @@ async fn solana_lookup_exposes_requested_finalized_commitment_separately_from_ex
     task.abort();
 }
 
+#[test]
+fn solana_signature_pages_validate_records_and_return_next_cursor_only_for_full_pages() {
+    let signature = "1".repeat(64);
+    let full_page = Value::Array(
+        (0..1000)
+            .map(|slot| {
+                json!({
+                    "signature": signature,
+                    "slot": slot,
+                    "err": null
+                })
+            })
+            .collect(),
+    );
+
+    let page = adapters::parse_solana_signature_page(&full_page).unwrap();
+    assert_eq!(page.transactions.len(), 1000);
+    assert_eq!(page.next_cursor.as_deref(), Some(signature.as_str()));
+    assert!(page.has_more);
+
+    let short_page = json!([{
+        "signature": signature,
+        "slot": 42,
+        "err": {"InstructionError": [0, "Custom"]}
+    }]);
+    let page = adapters::parse_solana_signature_page(&short_page).unwrap();
+    assert_eq!(page.transactions.len(), 1);
+    assert_eq!(page.transactions[0].status, "Failed");
+    assert_eq!(page.transactions[0].position, "42");
+    assert_eq!(page.next_cursor, None);
+    assert!(!page.has_more);
+
+    assert!(
+        adapters::parse_solana_signature_page(&json!([{
+            "signature": "not-a-signature",
+            "slot": 42,
+            "err": null
+        }]))
+        .is_err()
+    );
+    assert!(
+        adapters::parse_solana_signature_page(&json!([{
+            "signature": signature,
+            "slot": "42",
+            "err": null
+        }]))
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn solana_signature_page_sends_cursor_and_bounds_requests() {
+    let cursor = "1".repeat(64);
+    let address = "11111111111111111111111111111111";
+    let (provider, state, task) = start_mock(Mock::default()).await;
+
+    let page = adapters::get_solana_signature_page(&provider, address, Some(&cursor), 25)
+        .await
+        .unwrap();
+    assert_eq!(page.transactions.len(), 1);
+    assert!(!page.has_more);
+
+    let request_params = {
+        let calls = state.calls.lock().unwrap();
+        let (_, body) = calls
+            .iter()
+            .find(|(_, body)| body["method"] == "getSignaturesForAddress")
+            .unwrap();
+        body["params"].clone()
+    };
+    assert_eq!(request_params[0], address);
+    assert_eq!(request_params[1]["before"], cursor);
+    assert_eq!(request_params[1]["limit"], 25);
+    assert_eq!(request_params[1]["commitment"], "finalized");
+
+    assert!(
+        adapters::get_solana_signature_page(&provider, address, None, 0)
+            .await
+            .is_err()
+    );
+    assert!(
+        adapters::get_solana_signature_page(&provider, address, None, 1001)
+            .await
+            .is_err()
+    );
+    assert!(
+        adapters::get_solana_signature_page(&provider, address, Some("invalid"), 20)
+            .await
+            .is_err()
+    );
+
+    task.abort();
+}
+
 #[tokio::test]
 async fn solana_address_lookup_exposes_requested_finalized_commitment() {
     let (provider, state, task) = start_mock(Mock {

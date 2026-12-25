@@ -58,6 +58,94 @@ fn history_error(result: &mut Lookup) {
     result.notices.push("Activity could not be loaded. The balance or details shown above are still available; retry to request activity again.".into());
 }
 
+const SOLANA_SIGNATURE_PAGE_SIZE: u64 = 1000;
+
+pub(super) struct SolanaSignaturePage {
+    pub(super) transactions: Vec<RelatedTransaction>,
+    pub(super) next_cursor: Option<String>,
+    pub(super) has_more: bool,
+}
+
+pub(super) fn parse_solana_signature_page(value: &Value) -> Result<SolanaSignaturePage> {
+    let items = rows(value)?;
+    if items.len() > SOLANA_SIGNATURE_PAGE_SIZE as usize {
+        return Err(malformed_provider());
+    }
+
+    let mut transactions = Vec::with_capacity(items.len());
+    for item in items {
+        let signature = item
+            .get("signature")
+            .and_then(Value::as_str)
+            .filter(|signature| super::base58_size(signature, 64))
+            .ok_or_else(malformed_provider)?;
+        let slot = item
+            .get("slot")
+            .and_then(Value::as_u64)
+            .ok_or_else(malformed_provider)?;
+        transactions.push(RelatedTransaction {
+            hash: signature.to_owned(),
+            status: if item.get("err").is_some_and(Value::is_null) {
+                "Success"
+            } else {
+                "Failed"
+            }
+            .into(),
+            position: slot.to_string(),
+        });
+    }
+
+    let has_more = transactions.len() == SOLANA_SIGNATURE_PAGE_SIZE as usize;
+    let next_cursor = if has_more {
+        transactions
+            .last()
+            .map(|transaction| transaction.hash.clone())
+    } else {
+        None
+    };
+
+    Ok(SolanaSignaturePage {
+        transactions,
+        next_cursor,
+        has_more,
+    })
+}
+
+pub async fn get_solana_signature_page(
+    provider: &Provider,
+    address: &str,
+    before: Option<&str>,
+    limit: u64,
+) -> Result<SolanaSignaturePage> {
+    if !super::base58_size(address, 32)
+        || !(1..=SOLANA_SIGNATURE_PAGE_SIZE).contains(&limit)
+        || before.is_some_and(|cursor| !super::base58_size(cursor, 64))
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Invalid Solana address-history pagination parameters.".into(),
+        ));
+    }
+
+    let mut config = json!({
+        "limit": limit,
+        "commitment": "finalized"
+    });
+    if let Some(cursor) = before {
+        config["before"] = Value::String(cursor.to_owned());
+    }
+
+    let response = provider
+        .rpc("getSignaturesForAddress", json!([address, config]))
+        .await?;
+    let mut page = parse_solana_signature_page(&response)?;
+    if page.transactions.len() < limit as usize {
+        page.has_more = false;
+        page.next_cursor = None;
+    }
+    Ok(page)
+}
+
 type TokenBalanceKey = (u64, String);
 type TokenBalances = BTreeMap<TokenBalanceKey, (u64, u8, String)>;
 
@@ -653,28 +741,8 @@ async fn solana(kind: &str, target: &str, p: &Provider, solana_cluster: &str) ->
             "The requested commitment is provider-reported context; fork canonicality is not independently verified.".into(),
         );
 
-        match p
-            .rpc(
-                "getSignaturesForAddress",
-                json!([target, {"limit": 20, "commitment": COMMITMENT}]),
-            )
-            .await
-            .and_then(|v| Ok(rows(&v)?.clone()))
-        {
-            Ok(items) => {
-                for tx in items {
-                    result.transactions.push(RelatedTransaction {
-                        hash: scalar(&tx["signature"])?,
-                        status: if tx["err"].is_null() {
-                            "Success"
-                        } else {
-                            "Failed"
-                        }
-                        .into(),
-                        position: position(&tx["slot"]),
-                    });
-                }
-            }
+        match get_solana_signature_page(p, target, None, 20).await {
+            Ok(page) => result.transactions.extend(page.transactions),
             Err(_) => history_error(&mut result),
         }
         return Ok(result);

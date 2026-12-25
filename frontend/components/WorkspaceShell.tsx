@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Icon, { type IconName } from "@/components/Icon";
 import {
   WorkspaceProvider,
@@ -18,6 +18,22 @@ const links: { href: string; title: string; icon: IconName }[] = [
 function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const [dark, setDark] = useState(false);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("indexai.theme");
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const enabled = saved ? saved === "dark" : prefersDark;
+    setDark(enabled);
+    document.documentElement.dataset.theme = enabled ? "dark" : "light";
+  }, []);
+
+  function toggleTheme() {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.dataset.theme = next ? "dark" : "light";
+    window.localStorage.setItem("indexai.theme", next ? "dark" : "light");
+  }
   const { data, storageError } = useWorkspace();
   return (
     <div className="workspace">

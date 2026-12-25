@@ -20,21 +20,9 @@ const links: { href: string; title: string; icon: IconName }[] = [
   { href: "/indexer", title: "Ethereum indexer", icon: "flow" },
   { href: "/chains", title: "Chains", icon: "globe" },
 ];
+
 type Theme = "light" | "black" | "green";
 
-function Shell({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<Theme>("light");
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem("indexai.theme");
-    const initialTheme: Theme =
-      saved === "black" || saved === "green" || saved === "light"
-        ? saved
-        : "light";
-    document.documentElement.dataset.theme = initialTheme;
-  }, []);
 function getStoredTheme(): Theme {
   try {
     const saved = window.localStorage.getItem("indexai.theme");
@@ -73,7 +61,6 @@ function Shell({ children }: { children: ReactNode }) {
   }, [theme]);
 
   function selectTheme(next: Theme) {
-    setTheme(next);
     try {
       window.localStorage.setItem("indexai.theme", next);
     } catch {
@@ -82,7 +69,9 @@ function Shell({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = next;
     window.dispatchEvent(new Event("indexai-theme-change"));
   }
+
   const { data, storageError } = useWorkspace();
+
   return (
     <div className="workspace">
       <a className="skip-link" href="#main-content">
@@ -111,13 +100,28 @@ function Shell({ children }: { children: ReactNode }) {
         <div className="theme-picker" role="group" aria-label="Color theme">
           <span className="theme-picker-label">APPEARANCE</span>
           <div className="theme-picker-options">
-            <button type="button" className={`theme-option ${theme === "light" ? "selected" : ""}`} aria-pressed={theme === "light"} onClick={() => selectTheme("light")}>
+            <button
+              type="button"
+              className={`theme-option ${theme === "light" ? "selected" : ""}`}
+              aria-pressed={theme === "light"}
+              onClick={() => selectTheme("light")}
+            >
               <Icon name="sun" size={14} /> Light
             </button>
-            <button type="button" className={`theme-option ${theme === "black" ? "selected" : ""}`} aria-pressed={theme === "black"} onClick={() => selectTheme("black")}>
+            <button
+              type="button"
+              className={`theme-option ${theme === "black" ? "selected" : ""}`}
+              aria-pressed={theme === "black"}
+              onClick={() => selectTheme("black")}
+            >
               <Icon name="moon" size={14} /> Black
             </button>
-            <button type="button" className={`theme-option ${theme === "green" ? "selected" : ""}`} aria-pressed={theme === "green"} onClick={() => selectTheme("green")}>
+            <button
+              type="button"
+              className={`theme-option ${theme === "green" ? "selected" : ""}`}
+              aria-pressed={theme === "green"}
+              onClick={() => selectTheme("green")}
+            >
               <span className="theme-green-dot" /> Green
             </button>
           </div>
@@ -197,6 +201,7 @@ function Shell({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
 export default function WorkspaceShell({ children }: { children: ReactNode }) {
   return (
     <WorkspaceProvider>

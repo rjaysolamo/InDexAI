@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import { validIdentifier } from "@/lib/chains";
 import SolanaTraceGraph from "@/components/SolanaTraceGraph";
+import SolanaTraceTimeline from "@/components/SolanaTraceTimeline";
 
 function shortSignature(value: string) {
   return value.length > 22 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value;
@@ -344,6 +345,16 @@ export default function SolanaIndexer() {
                       }}
                       onSelectEdge={(index) => {
                         setSelectedTraceEdgeIndex(index < 0 ? null : index);
+                        setSelectedTraceAddress(null);
+                      }}
+                    />
+                  )}
+                  {traceResult.edges.length > 0 && (
+                    <SolanaTraceTimeline
+                      result={traceResult}
+                      selectedEdgeIndex={selectedTraceEdgeIndex}
+                      onSelectEdge={(index) => {
+                        setSelectedTraceEdgeIndex(index);
                         setSelectedTraceAddress(null);
                       }}
                     />

@@ -7,6 +7,8 @@ import {
   getSolanaAddressMovements,
   getChainCoverage,
   indexSolanaAddressHistory,
+  traceSolanaWallet,
+  type SolanaTraceResponse,
   type SolanaAddressHistoryResponse,
   type SolanaAddressMovementsResponse,
   type SolanaCoverageReport,
@@ -41,8 +43,9 @@ export default function SolanaIndexer() {
   const [coverage, setCoverage] = useState<SolanaCoverageReport | null>(null);
   const [lastIndex, setLastIndex] = useState<string>("");
   const [lastDecode, setLastDecode] = useState<SolanaMovementDecodeResponse | null>(null);
+  const [trace, setTrace] = useState<SolanaTraceResponse | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState<"load" | "index" | "decode" | "refresh" | null>(null);
+  const [loading, setLoading] = useState<"load" | "index" | "decode" | "trace" | "refresh" | null>(null);
 
   const validAddress = validIdentifier("solana", "address", address.trim());
   const busy = loading !== null;
@@ -76,6 +79,7 @@ export default function SolanaIndexer() {
     setMovementData(null);
     setLastIndex("");
     setLastDecode(null);
+    setTrace(null);
     try {
       await refresh(target);
     } catch (cause) {
@@ -114,6 +118,20 @@ export default function SolanaIndexer() {
       await refresh(target);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Movement decoding failed.");
+    } finally {
+      setLoading(null);
+    }
+  }
+
+  async function runWalletTrace() {
+    const target = address.trim();
+    if (!validIdentifier("solana", "address", target)) return;
+    setError("");
+    setLoading("trace");
+    try {
+      setTrace(await traceSolanaWallet(target, 2, 50));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Wallet tracing failed.");
     } finally {
       setLoading(null);
     }
@@ -274,6 +292,86 @@ export default function SolanaIndexer() {
                 <p className="muted">No decoded movements yet. Index signature history, then run a decode batch.</p>
               )}
               {movementData?.coverage_notice && <p className="muted mt-3 text-sm">{movementData.coverage_notice}</p>}
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Wallet-to-wallet trace</h2>
+              <span className="tag">Outgoing · bounded</span>
+            </div>
+            <div className="panel-body space-y-4">
+              <p className="muted text-sm">
+                Trace outgoing SOL and token transfers across already indexed and decoded wallet histories. This does not fetch history for destination wallets automatically.
+              </p>
+              <button
+                type="button"
+                className="button primary"
+                disabled={busy || !movementData?.movements.length}
+                onClick={runWalletTrace}
+              >
+                {loading === "trace" ? "Tracing wallets…" : "Trace wallet (depth 2 · 50 edges)"}
+              </button>
+              {!movementData?.movements.length && (
+                <p className="muted text-sm">Decode this wallet’s indexed signatures first. The trace starts from its persisted outgoing movements.</p>
+              )}
+              {trace && (
+                <div className="space-y-4" aria-live="polite">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-lg border p-3">
+                      <p className="muted text-sm">Transfer edges</p>
+                      <p className="text-2xl font-semibold">{trace.edges.length}</p>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <p className="muted text-sm">Wallets visited</p>
+                      <p className="text-2xl font-semibold">{trace.visited_addresses.length}</p>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <p className="muted text-sm">Trace status</p>
+                      <p className="text-lg font-semibold">{trace.truncated ? "Limit reached" : "Within limits"}</p>
+                    </div>
+                  </div>
+                  {trace.edges.length ? (
+                    <div className="overflow-x-auto">
+                      <table className="data-table w-full">
+                        <thead><tr><th>Depth</th><th>From</th><th>To</th><th>Asset</th><th>Amount</th><th>Slot</th><th>Signature</th></tr></thead>
+                        <tbody>
+                          {trace.edges.map((edge) => (
+                            <tr key={`${edge.signature}-${edge.instruction_index}-${edge.inner_instruction_index ?? "outer"}-${edge.source}-${edge.destination}`}>
+                              <td>{edge.depth}</td>
+                              <td><code title={edge.source}>{shortSignature(edge.source)}</code></td>
+                              <td><code title={edge.destination}>{shortSignature(edge.destination)}</code></td>
+                              <td>{edge.kind === "native_transfer" ? "SOL" : edge.mint ? shortSignature(edge.mint) : "Token"}</td>
+                              <td>{formatRawAmount(edge.raw_amount, edge.decimals)}{edge.kind === "native_transfer" ? " SOL" : ""}</td>
+                              <td>{edge.slot.toLocaleString()}</td>
+                              <td><code title={edge.signature}>{shortSignature(edge.signature)}</code></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="muted text-sm">No outgoing trace edges were found in the persisted movement records for this wallet.</p>
+                  )}
+                  <div className="space-y-2">
+                    <h3 className="font-semibold">Wallet coverage</h3>
+                    {trace.coverage.map((item) => (
+                      <div key={item.address} className="rounded-lg border p-3 text-sm">
+                        <code title={item.address}>{shortSignature(item.address)}</code>
+                        <p className="muted mt-1">
+                          {item.signatures_decoded.toLocaleString()} / {item.signatures_indexed.toLocaleString()} signatures decoded
+                          · {item.has_pending_signatures ? "pending decode" : "no pending signatures"}
+                          · {item.history_exhausted ? "provider history exhausted" : "history not exhausted"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="muted text-sm">{trace.coverage_notice}</p>
+                  {trace.truncated && (
+                    <p className="text-sm" role="status">The trace reached a configured safety limit. The returned edges are a partial result.</p>
+                  )}
+                </div>
+              )}
             </div>
           </section>
 

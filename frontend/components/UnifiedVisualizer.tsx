@@ -18,18 +18,29 @@ export default function UnifiedVisualizer() {
   const [selected, setSelected] = useState<SelectedRecord | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [viewport, setViewport] = useState({ x: 0, y: 0, scale: 1 });
+  const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>({});
+  const [pointerAction, setPointerAction] = useState<
+    | { kind: "pan"; lastX: number; lastY: number }
+    | { kind: "node"; hash: string; lastX: number; lastY: number }
+    | null
+  >(null);
 
   const valid = validIdentifier(chain, kind, identifier.trim());
   const records = useMemo(() => result?.transactions ?? [], [result?.transactions]);
   const graph = useMemo(() => {
-    const width = 920;
-    const height = Math.max(360, 190 + Math.ceil(records.length / 4) * 150);
-    const center = { x: 460, y: height / 2 };
+    const width = 1400;
+    const height = 1000;
+    const center = { x: width / 2, y: height / 2 };
+    const ringCapacity = 28;
     const nodes = records.map((record, index) => {
-      const column = index % 4;
-      const row = Math.floor(index / 4);
-      const x = 120 + column * 235;
-      const y = 110 + row * 145;
+      const ring = Math.floor(index / ringCapacity);
+      const indexInRing = index % ringCapacity;
+      const ringCount = Math.min(ringCapacity, records.length - ring * ringCapacity);
+      const radius = 230 + ring * 170;
+      const angle = (indexInRing / Math.max(ringCount, 1)) * Math.PI * 2 - Math.PI / 2;
+      const x = center.x + Math.cos(angle) * radius;
+      const y = center.y + Math.sin(angle) * radius;
       return { record, x, y, index };
     });
     return { width, height, center, nodes };
@@ -45,6 +56,8 @@ export default function UnifiedVisualizer() {
     setError("");
     setResult(null);
     setSelected(null);
+    setNodePositions({});
+    setViewport({ x: 0, y: 0, scale: 1 });
     try {
       const response = await getChainLookup(chain, kind, value);
       setResult(response);
@@ -95,25 +108,95 @@ export default function UnifiedVisualizer() {
               <span className="tag">{records.length} transaction records</span>
               <span className="tag">{result.fields.length} attributes</span>
             </div>
-            <div className="overflow-x-auto rounded-lg border">
-              <svg role="group" aria-label={`${CHAIN_NAMES[chain]} evidence relationship canvas`} viewBox={`0 0 ${graph.width} ${graph.height}`} width={graph.width} height={graph.height} className="block">
-                <text x="460" y="28" textAnchor="middle" fill="currentColor" fontSize="13" fontWeight="700">{CHAIN_NAMES[chain].toUpperCase()} · OBSERVED RECORDS</text>
-                {graph.nodes.map(({ record, x, y, index }) => (
-                  <g key={`${record.hash}-${index}`}>
-                    <path d={`M ${graph.center.x} ${graph.center.y} L ${x} ${y}`} stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.5" strokeDasharray="5 5" />
-                    <g role="button" tabIndex={0} aria-label={`Inspect transaction ${record.hash}`} aria-pressed={selected?.hash === record.hash} onClick={() => setSelected(record)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelected(record); } }} style={{ cursor: "pointer", outline: "none" }}>
-                      <rect x={x - 92} y={y - 36} width="184" height="72" rx="9" fill={selected?.hash === record.hash ? "#d69e2e" : "#2563eb"} fillOpacity="0.88" stroke={selected?.hash === record.hash ? "#f6d365" : "#60a5fa"} strokeWidth={selected?.hash === record.hash ? 3 : 1} />
-                      <text x={x} y={y - 7} textAnchor="middle" fill="white" fontSize="10" fontWeight="700">TRANSACTION</text>
-                      <text x={x} y={y + 12} textAnchor="middle" fill="white" fontSize="10">{shortValue(record.hash, 9, 7)}</text>
-                      <title>{record.hash}</title>
-                    </g>
+            <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#090b14]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 text-xs text-slate-300">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-emerald-300">{CHAIN_NAMES[chain]} · OBSERVED ASSOCIATIONS</span>
+                  <span className="text-slate-500">{records.length} records · drag nodes to arrange</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="rounded border border-slate-700 px-2.5 py-1.5 hover:bg-slate-800" onClick={() => setViewport((current) => ({ ...current, scale: Math.max(0.35, current.scale / 1.2) }))} aria-label="Zoom out">−</button>
+                  <span className="min-w-12 text-center tabular-nums">{Math.round(viewport.scale * 100)}%</span>
+                  <button type="button" className="rounded border border-slate-700 px-2.5 py-1.5 hover:bg-slate-800" onClick={() => setViewport((current) => ({ ...current, scale: Math.min(2.5, current.scale * 1.2) }))} aria-label="Zoom in">+</button>
+                  <button type="button" className="rounded border border-slate-700 px-2.5 py-1.5 hover:bg-slate-800" onClick={() => { setViewport({ x: 0, y: 0, scale: 1 }); setNodePositions({}); }}>Reset view</button>
+                </div>
+              </div>
+              <svg
+                role="group"
+                aria-label={`${CHAIN_NAMES[chain]} evidence relationship canvas. Drag the background to pan and drag nodes to rearrange.`}
+                viewBox={`0 0 ${graph.width} ${graph.height}`}
+                className="block h-[620px] w-full touch-none"
+                onPointerDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setPointerAction({ kind: "pan", lastX: event.clientX, lastY: event.clientY });
+                }}
+                onPointerMove={(event) => {
+                  if (!pointerAction) return;
+                  const deltaX = event.clientX - pointerAction.lastX;
+                  const deltaY = event.clientY - pointerAction.lastY;
+                  if (pointerAction.kind === "pan") {
+                    setViewport((current) => ({ ...current, x: current.x + deltaX, y: current.y + deltaY }));
+                  } else {
+                    setNodePositions((current) => {
+                      const previous = current[pointerAction.hash] ?? graph.nodes.find((node) => node.record.hash === pointerAction.hash);
+                      if (!previous) return current;
+                      return { ...current, [pointerAction.hash]: { x: previous.x + deltaX / viewport.scale, y: previous.y + deltaY / viewport.scale } };
+                    });
+                  }
+                  setPointerAction({ ...pointerAction, lastX: event.clientX, lastY: event.clientY });
+                }}
+                onPointerUp={() => setPointerAction(null)}
+                onPointerCancel={() => setPointerAction(null)}
+                onWheel={(event) => {
+                  event.preventDefault();
+                  setViewport((current) => ({ ...current, scale: Math.min(2.5, Math.max(0.35, current.scale * (event.deltaY < 0 ? 1.1 : 0.9))) }));
+                }}
+                onDoubleClick={() => setViewport({ x: 0, y: 0, scale: 1 })}
+                style={{ backgroundImage: "radial-gradient(#263044 1px, transparent 1px)", backgroundSize: "24px 24px" }}
+              >
+                <defs>
+                  <filter id="visualizer-node-glow" x="-50%" y="-50%" width="200%" height="200%">
+                    <feGaussianBlur stdDeviation="5" result="blur" />
+                    <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                  </filter>
+                </defs>
+                <g transform={`translate(${viewport.x} ${viewport.y}) scale(${viewport.scale})`}>
+                  <text x={graph.center.x} y="42" textAnchor="middle" fill="#94a3b8" fontSize="15" fontWeight="700" letterSpacing="2">{CHAIN_NAMES[chain].toUpperCase()} · OBSERVED RECORDS</text>
+                  {graph.nodes.map(({ record, x, y, index }) => {
+                    const position = nodePositions[record.hash] ?? { x, y };
+                    return (
+                      <g key={`${record.hash}-${index}`}>
+                        <path d={`M ${graph.center.x} ${graph.center.y} L ${position.x} ${position.y}`} stroke="#6b8b78" strokeOpacity="0.62" strokeWidth="2" strokeDasharray="7 8" />
+                        <g
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Inspect and drag transaction ${record.hash}`}
+                          aria-pressed={selected?.hash === record.hash}
+                          onPointerDown={(event) => {
+                            event.stopPropagation();
+                            event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
+                            setPointerAction({ kind: "node", hash: record.hash, lastX: event.clientX, lastY: event.clientY });
+                          }}
+                          onClick={() => setSelected(record)}
+                          onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelected(record); } }}
+                          style={{ cursor: pointerAction?.kind === "node" && pointerAction.hash === record.hash ? "grabbing" : "grab", outline: "none" }}
+                        >
+                          <circle cx={position.x} cy={position.y} r="48" fill={selected?.hash === record.hash ? "#f97316" : "#ea580c"} fillOpacity="0.96" stroke={selected?.hash === record.hash ? "#fed7aa" : "#fb923c"} strokeWidth={selected?.hash === record.hash ? 4 : 1.5} filter="url(#visualizer-node-glow)" />
+                          <text x={position.x} y={position.y - 5} textAnchor="middle" fill="#fff7ed" fontSize="10" fontWeight="700">TRANSACTION</text>
+                          <text x={position.x} y={position.y + 12} textAnchor="middle" fill="#fff7ed" fontSize="10">{shortValue(record.hash, 8, 6)}</text>
+                          <title>{record.hash}</title>
+                        </g>
+                      </g>
+                    );
+                  })}
+                  <g>
+                    <circle cx={graph.center.x} cy={graph.center.y} r="76" fill="#064e3b" stroke="#4ade80" strokeWidth="3" filter="url(#visualizer-node-glow)" />
+                    <circle cx={graph.center.x} cy={graph.center.y} r="66" fill="none" stroke="#86efac" strokeOpacity="0.35" />
+                    <text x={graph.center.x} y={graph.center.y - 8} textAnchor="middle" fill="#ecfdf5" fontSize="13" fontWeight="800">TARGET</text>
+                    <text x={graph.center.x} y={graph.center.y + 13} textAnchor="middle" fill="#d1fae5" fontSize="11">{shortValue(result.target, 10, 8)}</text>
+                    <title>{result.target}</title>
                   </g>
-                ))}
-                <g>
-                  <circle cx={graph.center.x} cy={graph.center.y} r="66" fill="#14532d" stroke="#4ade80" strokeWidth="2" />
-                  <text x={graph.center.x} y={graph.center.y - 8} textAnchor="middle" fill="white" fontSize="11" fontWeight="700">TARGET</text>
-                  <text x={graph.center.x} y={graph.center.y + 12} textAnchor="middle" fill="white" fontSize="10">{shortValue(result.target, 10, 8)}</text>
-                  <title>{result.target}</title>
                 </g>
               </svg>
             </div>

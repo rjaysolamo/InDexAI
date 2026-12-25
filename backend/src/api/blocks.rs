@@ -1,6 +1,5 @@
 use crate::{
     indexer::blocks::{Block, BlockNotFound, index_block},
-    rpc::RpcClient,
 };
 use axum::{
     Json,

@@ -88,7 +88,7 @@ pub async fn report(
              WHERE cluster = $1 AND resolved_at IS NOT NULL),
             NOW()::text,
             (SELECT COUNT(*) FROM solana_address_history_checkpoints WHERE cluster = $1),
-            (SELECT COALESCE(SUM(signatures_indexed), 0) FROM solana_address_history_checkpoints WHERE cluster = $1),
+            (SELECT COALESCE(SUM(signatures_indexed), 0)::BIGINT FROM solana_address_history_checkpoints WHERE cluster = $1),
             (SELECT COUNT(*) FROM solana_address_history_checkpoints WHERE cluster = $1 AND exhausted = FALSE),
             (SELECT COUNT(*) FROM solana_address_history_checkpoints WHERE cluster = $1 AND exhausted = TRUE)",
     )

@@ -272,6 +272,14 @@ pub fn router(connections: Connections) -> Router {
             post(index_solana_address_history),
         )
         .route(
+            "/api/v1/chains/solana/addresses/{address}/movements",
+            get(get_solana_address_movements),
+        )
+        .route(
+            "/api/v1/chains/solana/addresses/{address}/movements/decode",
+            post(decode_solana_address_movements),
+        )
+        .route(
             "/api/v1/chains/{chain}/metadata-gaps/{signature}",
             get(metadata_gap),
         )
@@ -529,6 +537,190 @@ async fn index_solana_address_history(
         has_more: !checkpoint.exhausted,
         next_cursor: checkpoint.next_before.clone(),
         checkpoint,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct SolanaMovementsQuery {
+    limit: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+struct SolanaAddressMovementsResponse {
+    chain: &'static str,
+    cluster: String,
+    address: String,
+    limit: u64,
+    movements: Vec<crate::indexer::solana_movement_store::IndexedSolanaMovement>,
+    coverage_notice: &'static str,
+}
+
+async fn get_solana_address_movements(
+    State(state): State<Connections>,
+    Path(address): Path<String>,
+    Query(query): Query<SolanaMovementsQuery>,
+) -> Result<Json<SolanaAddressMovementsResponse>> {
+    if !valid_target(Chain::Solana, "address", &address) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Invalid Solana address.".into(),
+        ));
+    }
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=500).contains(&limit) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Movement result limit must be between 1 and 500.".into(),
+        ));
+    }
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Solana movement persistence is unavailable.".into(),
+        )
+    })?;
+    let movements = crate::indexer::solana_movement_store::recent_movements(
+        pool,
+        &state.solana_cluster,
+        &address,
+        limit,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+
+    Ok(Json(SolanaAddressMovementsResponse {
+        chain: "solana",
+        cluster: state.solana_cluster.clone(),
+        address,
+        limit,
+        movements,
+        coverage_notice: "Only decoded movements involving this address are returned. Decode coverage is limited to signatures already indexed in address history; this is not a claim of complete wallet history.",
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct DecodeSolanaAddressMovementsRequest {
+    limit: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+struct DecodeSolanaAddressMovementsResponse {
+    chain: &'static str,
+    cluster: String,
+    address: String,
+    provider: String,
+    checked_signatures: usize,
+    newly_decoded_signatures: usize,
+    persisted_movements: usize,
+    has_pending_signatures: bool,
+    coverage_notice: &'static str,
+}
+
+async fn decode_solana_address_movements(
+    State(state): State<Connections>,
+    Path(address): Path<String>,
+    Json(request): Json<DecodeSolanaAddressMovementsRequest>,
+) -> Result<Json<DecodeSolanaAddressMovementsResponse>> {
+    if !valid_target(Chain::Solana, "address", &address) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Invalid Solana address.".into(),
+        ));
+    }
+    let limit = request.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Movement decode batch size must be between 1 and 100.".into(),
+        ));
+    }
+    crate::indexer::solana_coverage::validate_cluster(&state.solana_cluster).map_err(|_| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Unsupported Solana cluster configuration.".into(),
+        )
+    })?;
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Solana movement persistence is unavailable.".into(),
+        )
+    })?;
+    let provider = state.provider(Chain::Solana);
+    let provider_name = provider.source();
+    let pending = crate::indexer::solana_movement_store::pending_decodes(
+        pool,
+        &state.solana_cluster,
+        &address,
+        limit,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+
+    let checked_signatures = pending.len();
+    let mut newly_decoded_signatures = 0;
+    let mut persisted_movements = 0;
+
+    for signature in pending {
+        let movements = if signature.succeeded {
+            let transaction = adapters::solana_transaction(&signature.signature, provider).await?;
+            let transaction_signature = transaction
+                .pointer("/transaction/signatures/0")
+                .and_then(Value::as_str);
+            let slot = transaction.get("slot").and_then(Value::as_u64);
+            if transaction_signature != Some(signature.signature.as_str())
+                || slot.and_then(|value| i64::try_from(value).ok()) != Some(signature.slot)
+            {
+                return Err(malformed_provider());
+            }
+
+            crate::indexer::solana_movements::parse_movements(&transaction, &state.solana_cluster)
+                .map_err(|_| malformed_provider())?
+                .into_iter()
+                .filter(|movement| movement.source == address || movement.destination == address)
+                .collect::<Vec<_>>()
+        } else {
+            // Failed transactions have no executed movement evidence, but are marked decoded
+            // so every subsequent request does not retry the same signature.
+            Vec::new()
+        };
+
+        let movement_count = movements.len();
+        let inserted = crate::indexer::solana_movement_store::persist_decoded(
+            pool,
+            &state.solana_cluster,
+            &address,
+            &signature.signature,
+            &provider_name,
+            &movements,
+        )
+        .await
+        .map_err(|_| bad_provider())?;
+        if inserted {
+            newly_decoded_signatures += 1;
+            persisted_movements += movement_count;
+        }
+    }
+
+    let remaining = crate::indexer::solana_movement_store::pending_decodes(
+        pool,
+        &state.solana_cluster,
+        &address,
+        1,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+
+    Ok(Json(DecodeSolanaAddressMovementsResponse {
+        chain: "solana",
+        cluster: state.solana_cluster.clone(),
+        address,
+        provider: provider_name,
+        checked_signatures,
+        newly_decoded_signatures,
+        persisted_movements,
+        has_pending_signatures: !remaining.is_empty(),
+        coverage_notice: "Only signatures already indexed for this address are decoded. Run address-history indexing first and repeat bounded decode batches to expand coverage. Provider retention and finalized-history limits still apply.",
     }))
 }
 

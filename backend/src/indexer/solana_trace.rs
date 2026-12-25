@@ -175,6 +175,7 @@ pub async fn trace_outgoing(
 
         if rows.len() == MAX_QUERY_ROWS {
             truncated = true;
+            stop = true;
         }
 
         let mut outgoing = rows

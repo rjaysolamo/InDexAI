@@ -767,14 +767,10 @@ async fn trace_solana_address(
             "Solana trace persistence is unavailable.".into(),
         )
     })?;
-    let result = crate::indexer::solana_trace::trace_outgoing(
-        pool,
-        &state.solana_cluster,
-        &address,
-        limits,
-    )
-    .await
-    .map_err(|_| bad_provider())?;
+    let result =
+        crate::indexer::solana_trace::trace_outgoing(pool, &state.solana_cluster, &address, limits)
+            .await
+            .map_err(|_| bad_provider())?;
     Ok(Json(result))
 }
 

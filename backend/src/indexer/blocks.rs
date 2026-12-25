@@ -334,6 +334,7 @@ mod tests {
             .connect(&database_url)
             .await
             .unwrap();
+        let block_number = i64::from(std::process::id()) + 10_000;
 
         sqlx::raw_sql(include_str!("../../migrations/0007_ethereum_blocks.sql"))
             .execute(&pool)
@@ -341,7 +342,7 @@ mod tests {
             .unwrap();
 
         let block = Block {
-            block_number: 42,
+            block_number: u64::try_from(block_number).unwrap(),
             hash: format!("0x{}", "a".repeat(64)),
             parent_hash: format!("0x{}", "b".repeat(64)),
             timestamp: 0x65a0,
@@ -369,8 +370,9 @@ mod tests {
         persist_block(&pool, &block).await.unwrap();
 
         let stored_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM ethereum_block_transactions WHERE block_number = 42",
+            "SELECT COUNT(*) FROM ethereum_block_transactions WHERE block_number = $1",
         )
+        .bind(block_number)
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -382,21 +384,24 @@ mod tests {
         persist_block(&pool, &replacement).await.unwrap();
 
         let stored_hash = sqlx::query_scalar::<_, String>(
-            "SELECT block_hash FROM ethereum_blocks WHERE block_number = 42",
+            "SELECT block_hash FROM ethereum_blocks WHERE block_number = $1",
         )
+        .bind(block_number)
         .fetch_one(&pool)
         .await
         .unwrap();
         let stored_tx_hash = sqlx::query_scalar::<_, String>(
-            "SELECT transaction_hash FROM ethereum_block_transactions WHERE block_number = 42",
+            "SELECT transaction_hash FROM ethereum_block_transactions WHERE block_number = $1",
         )
+        .bind(block_number)
         .fetch_one(&pool)
         .await
         .unwrap();
         assert_eq!(stored_hash, replacement.hash);
         assert_eq!(stored_tx_hash, replacement.transactions[0].hash);
 
-        sqlx::query("DELETE FROM ethereum_blocks WHERE block_number = 42")
+        sqlx::query("DELETE FROM ethereum_blocks WHERE block_number = $1")
+            .bind(block_number)
             .execute(&pool)
             .await
             .unwrap();

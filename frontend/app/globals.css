@@ -1763,3 +1763,57 @@ html[data-theme="dark"] .workspace-avatar {
   border-color: #3b5544;
   color: #b5d9bd;
 }
+
+
+/* Refined workspace identity in the sidebar */
+.workspace-label {
+  min-height: 58px;
+  gap: 11px;
+  padding: 10px 11px;
+  margin: 30px 0 27px;
+  border-color: #e5ebe5;
+  background: #fbfcfa;
+}
+.workspace-avatar {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border: 1px solid #dce9dd;
+  border-radius: 8px;
+  background: #edf5ed;
+  color: #43815d;
+}
+.workspace-label-copy {
+  min-width: 0;
+}
+.workspace-label-copy .workspace-name {
+  display: block;
+  color: #263b30;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.workspace-label-copy small {
+  display: block;
+  color: #849188;
+  font-size: 9px;
+  line-height: 1.4;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+html[data-theme="dark"] .workspace-label {
+  background: #1b2a22;
+  border-color: #304338;
+}
+html[data-theme="dark"] .workspace-avatar {
+  background: #263d30;
+  border-color: #3b5544;
+  color: #a5d1ae;
+}
+html[data-theme="dark"] .workspace-label-copy .workspace-name {
+  color: #e5eee8;
+}
+html[data-theme="dark"] .workspace-label-copy small {
+  color: #9aaba0;
+}

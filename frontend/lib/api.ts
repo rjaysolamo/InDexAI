@@ -10,11 +10,16 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, timeout = 60000): Promise<T> {
+async function request<T>(
+  path: string,
+  timeout = 60000,
+  init: Pick<RequestInit, "method" | "headers" | "body"> = {},
+): Promise<T> {
   const base = typeof window === "undefined" ? backendUrl() : "/api/backend";
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {
+      ...init,
       cache: "no-store",
       signal: AbortSignal.timeout(timeout),
     });
@@ -233,4 +238,113 @@ export const getChainStatus = (chain: string) =>
 export const getChainLookup = (chain: string, kind: string, target: string) =>
   request<ChainLookup>(
     `/api/v1/chains/${encodeURIComponent(chain)}/${encodeURIComponent(kind)}/${encodeURIComponent(target)}`,
+  );
+
+
+export type SolanaHistoryCheckpoint = {
+  cluster: string;
+  address: string;
+  provider: string;
+  next_before: string | null;
+  pages_indexed: number;
+  signatures_indexed: number;
+  exhausted: boolean;
+  last_indexed_at: string | null;
+};
+
+export type SolanaAddressHistoryResponse = {
+  chain: "solana";
+  cluster: string;
+  address: string;
+  total_signatures_indexed: number;
+  has_more: boolean;
+  checkpoint: SolanaHistoryCheckpoint | null;
+  signatures: {
+    signature: string;
+    slot: number;
+    succeeded: boolean;
+    provider: string;
+    observed_at: string;
+  }[];
+};
+
+export type SolanaHistoryIndexResponse = {
+  chain: "solana";
+  cluster: string;
+  address: string;
+  provider: string;
+  page_size: number;
+  indexed_page: boolean;
+  page_signatures: number;
+  checkpoint: SolanaHistoryCheckpoint;
+  has_more: boolean;
+  next_cursor: string | null;
+};
+
+export type SolanaMovement = {
+  signature: string;
+  slot: number;
+  kind: "native_transfer" | "token_transfer";
+  program: string;
+  source: string;
+  destination: string;
+  mint: string | null;
+  raw_amount: string;
+  decimals: number | null;
+  instruction_index: number;
+  inner_instruction_index: number | null;
+  provider: string;
+  observed_at: string;
+};
+
+export type SolanaAddressMovementsResponse = {
+  chain: "solana";
+  cluster: string;
+  address: string;
+  limit: number;
+  movements: SolanaMovement[];
+  coverage_notice: string;
+};
+
+export type SolanaMovementDecodeResponse = {
+  chain: "solana";
+  cluster: string;
+  address: string;
+  provider: string;
+  checked_signatures: number;
+  newly_decoded_signatures: number;
+  persisted_movements: number;
+  has_pending_signatures: boolean;
+  coverage_notice: string;
+};
+
+async function postJson<T>(path: string, body: Record<string, number>): Promise<T> {
+  return request<T>(path, 52000, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+const solanaAddressPath = (address: string) =>
+  "/api/v1/chains/solana/addresses/" + encodeURIComponent(address);
+
+export const getSolanaAddressHistory = (address: string) =>
+  request<SolanaAddressHistoryResponse>(solanaAddressPath(address) + "/history");
+
+export const indexSolanaAddressHistory = (address: string, limit = 100) =>
+  postJson<SolanaHistoryIndexResponse>(
+    solanaAddressPath(address) + "/history/index",
+    { limit },
+  );
+
+export const getSolanaAddressMovements = (address: string, limit = 100) =>
+  request<SolanaAddressMovementsResponse>(
+    solanaAddressPath(address) + "/movements?limit=" + String(limit),
+  );
+
+export const decodeSolanaAddressMovements = (address: string, limit = 4) =>
+  postJson<SolanaMovementDecodeResponse>(
+    solanaAddressPath(address) + "/movements/decode",
+    { limit },
   );

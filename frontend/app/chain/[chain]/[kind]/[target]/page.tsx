@@ -10,6 +10,7 @@ import {
   targetHref,
 } from "@/lib/chains";
 import { shortAddress } from "@/lib/format";
+import SolanaWalletActivity from "@/components/SolanaWalletActivity";
 export default async function ChainLookupPage({
   params,
 }: {
@@ -144,6 +145,9 @@ export default async function ChainLookupPage({
               )}
             </>
           )
+        )}
+        {chain === "solana" && kind === "address" && (
+          <SolanaWalletActivity address={target} />
         )}
       </div>
     </main>

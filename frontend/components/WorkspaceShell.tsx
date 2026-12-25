@@ -96,13 +96,6 @@ function Shell({ children }: { children: ReactNode }) {
           >
             <Icon name="book" /> Getting started
           </Link>
-          <div className="sidebar-footer">
-            <span className="profile-avatar">W</span>
-            <div>
-              Your workspace<small>Saved on this browser</small>
-            </div>
-            <Icon name="shield" size={17} />
-          </div>
         </div>
       </aside>
       <div className="workspace-main" id="main-content">

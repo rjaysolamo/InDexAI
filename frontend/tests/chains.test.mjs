@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { formatRawAmount } from "../lib/solana.ts";
 import {
   validIdentifier,
   makeTarget,
@@ -55,4 +56,17 @@ test("saved targets restore the correct chain route and reject malformed records
   }
   assert.equal(parseTarget("solana:address:bad:extra"), null);
   assert.equal(parseTarget("unknown:address:0x1"), null);
+});
+
+
+test("Solana raw amounts preserve integer precision when formatted", () => {
+  assert.equal(
+    formatRawAmount("1234567890123456789", 9),
+    "1234567890.123456789",
+  );
+  assert.equal(formatRawAmount("1000000000", 9), "1");
+  assert.equal(formatRawAmount("00042", 2), "0.42");
+  assert.equal(formatRawAmount("42", 0), "42");
+  assert.equal(formatRawAmount("42", null), "42 raw units");
+  assert.equal(formatRawAmount("not-an-integer", 9), "not-an-integer raw units");
 });

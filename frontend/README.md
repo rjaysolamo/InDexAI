@@ -74,12 +74,16 @@ These connections provide public lookups. Ethereum ERC-20 scanning, label resolu
 
 - `GET /api/v1/chains` — configured connections and coverage (no URLs/secrets).
 - `GET /api/v1/chains/{chain}/status` — live provider connection and latest position.
-- `GET /api/v1/chains/solana/coverage` — persisted finalized/canonical/orphaned transaction observations and metadata-gap counts for the configured cluster. The report is always marked partial: observed slot bounds are sparse, no address-history pagination checkpoint is currently stored, and it does not claim complete history.
+- `GET /api/v1/chains/solana/coverage` — persisted finalized/canonical/orphaned transaction observations and metadata-gap counts for the configured cluster. The report is always marked partial and does not claim complete history.
+- `GET /api/v1/chains/solana/addresses/{address}/history` — locally indexed signature history and its resume checkpoint.
+- `POST /api/v1/chains/solana/addresses/{address}/history/index` — index the next bounded finalized signature page.
+- `GET /api/v1/chains/solana/addresses/{address}/movements` — read persisted native SOL and SPL / Token-2022 movements.
+- `POST /api/v1/chains/solana/addresses/{address}/movements/decode` — decode a bounded batch of signatures already indexed for the address.
 - `GET /api/v1/chains/{chain}/{address|transaction}/{identifier}` — normalized public details and bounded activity.
 
 Solana transaction lookups also return a `solana_observation` object when the finalized blockhash has been reconciled and its observation can be read from PostgreSQL. It includes the cluster, signature, slot, blockhash, provider, commitment, canonical/orphaned status, and revision. This is provider-backed persisted context; it is not an independent consensus verification. If reconciliation or persistence is unavailable, the response includes a coverage notice instead. Transaction lookups declare support through transaction version 1 and retry temporary provider failures or null results up to three times with bounded backoff. A transaction absent from the provider returns 404; pruned or unavailable history returns 410; an unsupported transaction version returns 501. These statuses describe provider availability, not proof that a signature never existed. Failed Solana transaction lookups are persisted as metadata gaps with provider, classification (missing, pruned, malformed, unsupported, or provider unavailable), attempt count, and a bounded next-retry time for recoverable failures. Malformed payloads are recorded as non-retryable because repeating the same invalid response does not recover missing evidence. A successful later lookup resolves the gap. Query `GET /api/v1/chains/solana/metadata-gaps/{signature}` to inspect its status and coverage warning. The backend automatically checks due recoverable gaps every 30 seconds in batches of up to 10, using a ten-minute claim lease so multiple instances do not process the same row concurrently. Retry attempts are capped at eight per gap with bounded exponential backoff. A successful retry stores the recovered provider transaction JSON in `recovered_metadata` and marks the gap resolved; the gap endpoint includes that evidence. The worker runs only when a Solana provider is configured. This remains provider-backed recovery, not a guarantee of complete historical coverage.
 
-The frontend proxies only the listed read operations. It does not expose a general RPC gateway. Unknown chains/absent data return 404, invalid identifiers return 400, unconfigured providers return 503, and upstream failures return 502. For Zcash, a transaction unavailable from the node's index returns 404 with an indexing hint.
+The frontend proxies only the listed read operations and the two bounded Solana indexing/decode POST operations. It does not expose a general RPC gateway. Unknown chains/absent data return 404, invalid identifiers return 400, unconfigured providers return 503, and upstream failures return 502. For Zcash, a transaction unavailable from the node's index returns 404 with an indexing hint.
 
 Additional checks (Node 24+ for the native TypeScript test runner):
 
@@ -88,3 +92,10 @@ npm run test:chains
 ```
 
 The frontend and Rust tests share `data/chain-targets.json`. Backend tests cover each provider protocol, exact native-unit conversion, missing data, sanitization, private-chain limits, Zcash unified validation and Basic authentication using synthetic fixtures.
+
+
+### Solana wallet activity workflow
+
+Open a Solana address page to see **Solana wallet activity**. The page reads the persisted address-history checkpoint and movement rows from PostgreSQL. Use **Index next 100 signatures** to ingest another finalized provider page, then **Decode next 4 signatures** repeatedly while indexed signatures remain undecoded. The panel displays native SOL and SPL / Token-2022 transfer evidence with raw-amount formatting, counterparty, slot, provider cluster, and a transaction link.
+
+This workflow is request-driven, not a continuous indexer. It decodes only signatures already persisted for that address and the configured cluster. The panel remains available if the separate live address lookup fails, because persisted history and movement endpoints are independent of that lookup. Provider retention, rate limits, and transaction availability constrain coverage; no complete-history claim is made.

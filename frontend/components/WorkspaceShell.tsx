@@ -1,7 +1,12 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import Icon, { type IconName } from "@/components/Icon";
 import {
   WorkspaceProvider,
@@ -15,24 +20,53 @@ const links: { href: string; title: string; icon: IconName }[] = [
   { href: "/indexer", title: "Ethereum indexer", icon: "flow" },
   { href: "/chains", title: "Chains", icon: "globe" },
 ];
-function Shell({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<"light" | "black" | "green">(() => {
+type Theme = "light" | "black" | "green";
+
+function getStoredTheme(): Theme {
+  try {
     const saved = window.localStorage.getItem("indexai.theme");
     return saved === "black" || saved === "green" || saved === "light"
       ? saved
       : "light";
-  });
+  } catch {
+    return "light";
+  }
+}
+
+function getServerTheme(): Theme {
+  return "light";
+}
+
+function subscribeToTheme(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener("indexai-theme-change", onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("indexai-theme-change", onStoreChange);
+  };
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const theme = useSyncExternalStore(
+    subscribeToTheme,
+    getStoredTheme,
+    getServerTheme,
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  function selectTheme(next: "light" | "black" | "green") {
-    setTheme(next);
+  function selectTheme(next: Theme) {
+    try {
+      window.localStorage.setItem("indexai.theme", next);
+    } catch {
+      // Keep the current page usable when browser storage is unavailable.
+    }
     document.documentElement.dataset.theme = next;
-    window.localStorage.setItem("indexai.theme", next);
+    window.dispatchEvent(new Event("indexai-theme-change"));
   }
   const { data, storageError } = useWorkspace();
   return (

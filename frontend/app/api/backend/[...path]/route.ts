@@ -11,6 +11,15 @@ export async function GET(
   const { path } = await params;
   const endpoint = path.join("/");
   const chain = path[3] ?? "";
+  const isSolanaAddressResource =
+    path.length === 7 &&
+    path[0] === "api" &&
+    path[1] === "v1" &&
+    path[2] === "chains" &&
+    path[3] === "solana" &&
+    path[4] === "addresses" &&
+    validIdentifier("solana", "address", path[5]) &&
+    (path[6] === "history" || path[6] === "movements");
   const isChainRoute =
     endpoint === "api/v1/chains" ||
     (path[0] === "api" &&
@@ -22,11 +31,114 @@ export async function GET(
         (path.length === 6 &&
           (path[4] === "address" || path[4] === "transaction") &&
           validIdentifier(chain, path[4], path[5]))));
-  if (!allowed.test(endpoint) && !isChainRoute) {
+  if (!allowed.test(endpoint) && !isChainRoute && !isSolanaAddressResource) {
     return Response.json({ message: "Unknown API endpoint." }, { status: 404 });
   }
   try {
+    const search = new URL(request.url).search;
+    const upstream = await fetch(`${backendUrl()}/${endpoint}${search}`, {
+      cache: "no-store",
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(55000)]),
+    });
+    return new Response(await upstream.text(), {
+      status: upstream.status,
+      headers: {
+        "Content-Type":
+          upstream.headers.get("Content-Type") ?? "application/json",
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch {
+    return Response.json(
+      { message: "The data service could not be reached. Please try again." },
+      { status: 503 },
+    );
+  }
+}
+
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  const { path } = await params;
+  const endpoint = path.join("/");
+  const isSolanaAddress =
+    path[0] === "api" &&
+    path[1] === "v1" &&
+    path[2] === "chains" &&
+    path[3] === "solana" &&
+    path[4] === "addresses" &&
+    validIdentifier("solana", "address", path[5]);
+  const isHistoryIndex =
+    path.length === 8 &&
+    isSolanaAddress &&
+    path[6] === "history" &&
+    path[7] === "index";
+  const isMovementDecode =
+    path.length === 8 &&
+    isSolanaAddress &&
+    path[6] === "movements" &&
+    path[7] === "decode";
+
+  if (!isHistoryIndex && !isMovementDecode) {
+    return Response.json({ message: "Unknown API endpoint." }, { status: 404 });
+  }
+
+  if (!(request.headers.get("content-type") ?? "").toLowerCase().includes("application/json")) {
+    return Response.json(
+      { message: "A JSON request body is required." },
+      { status: 415 },
+    );
+  }
+
+  let body: string;
+  try {
+    body = await request.text();
+    if (new TextEncoder().encode(body).byteLength > 1024) {
+      return Response.json(
+        { message: "Request body is too large." },
+        { status: 413 },
+      );
+    }
+    const parsed: unknown = JSON.parse(body);
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      Object.keys(parsed).some((key) => key !== "limit")
+    ) {
+      return Response.json(
+        { message: "A JSON object containing only the limit field is required." },
+        { status: 400 },
+      );
+    }
+    const limit = (parsed as { limit?: unknown }).limit;
+    const maximum = isHistoryIndex ? 1000 : 100;
+    if (
+      limit !== undefined &&
+      (typeof limit !== "number" ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > maximum)
+    ) {
+      return Response.json(
+        { message: "The requested batch limit is outside the allowed range." },
+        { status: 400 },
+      );
+    }
+  } catch {
+    return Response.json(
+      { message: "Invalid JSON request body." },
+      { status: 400 },
+    );
+  }
+
+  try {
     const upstream = await fetch(`${backendUrl()}/${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
       cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(55000)]),
     });

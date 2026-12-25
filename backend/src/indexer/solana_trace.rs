@@ -298,11 +298,46 @@ mod tests {
 
     #[test]
     fn trace_limits_reject_zero_and_excessive_values() {
-        assert!(TraceLimits { max_depth: 0, max_edges: 1 }.validate().is_err());
-        assert!(TraceLimits { max_depth: 1, max_edges: 0 }.validate().is_err());
-        assert!(TraceLimits { max_depth: MAX_TRACE_DEPTH + 1, max_edges: 1 }.validate().is_err());
-        assert!(TraceLimits { max_depth: 1, max_edges: MAX_TRACE_EDGES + 1 }.validate().is_err());
-        assert!(TraceLimits { max_depth: 4, max_edges: 100 }.validate().is_ok());
+        assert!(
+            TraceLimits {
+                max_depth: 0,
+                max_edges: 1
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TraceLimits {
+                max_depth: 1,
+                max_edges: 0
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TraceLimits {
+                max_depth: MAX_TRACE_DEPTH + 1,
+                max_edges: 1
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TraceLimits {
+                max_depth: 1,
+                max_edges: MAX_TRACE_EDGES + 1
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TraceLimits {
+                max_depth: 4,
+                max_edges: 100
+            }
+            .validate()
+            .is_ok()
+        );
     }
 
     #[test]
@@ -311,7 +346,10 @@ mod tests {
         let duplicate = movement("sig", "A", "B", 2);
         let distinct_instruction = movement("sig", "A", "B", 3);
         assert_eq!(EdgeIdentity::from(&first), EdgeIdentity::from(&duplicate));
-        assert_ne!(EdgeIdentity::from(&first), EdgeIdentity::from(&distinct_instruction));
+        assert_ne!(
+            EdgeIdentity::from(&first),
+            EdgeIdentity::from(&distinct_instruction)
+        );
     }
 
     #[test]

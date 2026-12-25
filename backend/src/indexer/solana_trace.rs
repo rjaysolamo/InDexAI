@@ -10,6 +10,18 @@ pub const MAX_TRACE_EDGES: u16 = 100;
 const MAX_TRACE_FAN_OUT: usize = 25;
 const MAX_QUERY_ROWS: usize = 500;
 
+fn query_rows_truncated(row_count: usize) -> bool {
+    row_count > MAX_QUERY_ROWS
+}
+
+fn edge_limit_reached(edge_count: usize, max_edges: u16) -> bool {
+    edge_count >= usize::from(max_edges)
+}
+
+fn fan_out_limit_reached(fan_out: usize) -> bool {
+    fan_out >= MAX_TRACE_FAN_OUT
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TraceLimits {
     pub max_depth: u8,
@@ -180,17 +192,18 @@ pub async fn trace_outgoing(
         )
         .bind(cluster)
         .bind(&address)
-        .bind(i64::try_from(MAX_QUERY_ROWS)?)
+        .bind(i64::try_from(MAX_QUERY_ROWS + 1)?)
         .fetch_all(pool)
         .await?;
 
-        if rows.len() == MAX_QUERY_ROWS {
+        if query_rows_truncated(rows.len()) {
             truncated = true;
             stop = true;
         }
 
         let mut outgoing = rows
             .into_iter()
+            .take(MAX_QUERY_ROWS)
             .map(
                 |(
                     signature,
@@ -249,7 +262,8 @@ pub async fn trace_outgoing(
             if !emitted.insert(identity) {
                 continue;
             }
-            if edges.len() >= usize::from(limits.max_edges) || address_fan_out >= MAX_TRACE_FAN_OUT
+            if edge_limit_reached(edges.len(), limits.max_edges)
+                || fan_out_limit_reached(address_fan_out)
             {
                 truncated = true;
                 stop = true;
@@ -277,11 +291,6 @@ pub async fn trace_outgoing(
 
             if depth + 1 < limits.max_depth && visited.insert(destination.clone()) {
                 queue.push_back((destination, depth + 1));
-            }
-            if edges.len() >= usize::from(limits.max_edges) {
-                truncated = true;
-                stop = true;
-                break;
             }
         }
         if stop {
@@ -387,6 +396,25 @@ mod tests {
             EdgeIdentity::from(&first),
             EdgeIdentity::from(&distinct_instruction)
         );
+    }
+
+    #[test]
+    fn query_row_limit_only_truncates_when_an_extra_row_exists() {
+        assert!(!query_rows_truncated(MAX_QUERY_ROWS - 1));
+        assert!(!query_rows_truncated(MAX_QUERY_ROWS));
+        assert!(query_rows_truncated(MAX_QUERY_ROWS + 1));
+    }
+
+    #[test]
+    fn edge_limit_is_detected_only_before_an_additional_edge() {
+        assert!(!edge_limit_reached(99, 100));
+        assert!(edge_limit_reached(100, 100));
+    }
+
+    #[test]
+    fn fan_out_limit_is_detected_only_before_an_additional_edge() {
+        assert!(!fan_out_limit_reached(MAX_TRACE_FAN_OUT - 1));
+        assert!(fan_out_limit_reached(MAX_TRACE_FAN_OUT));
     }
 
     #[test]

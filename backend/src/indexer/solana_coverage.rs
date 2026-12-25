@@ -25,6 +25,10 @@ pub struct SolanaCoverageReport {
     pub completeness: &'static str,
     pub history_complete: bool,
     pub finalized_observations: i64,
+    pub indexed_addresses: i64,
+    pub indexed_signatures: i64,
+    pub active_address_histories: i64,
+    pub exhausted_address_histories: i64,
     pub canonical_observations: i64,
     pub orphaned_observations: i64,
     pub observed_slot_range: Option<SlotRange>,
@@ -62,7 +66,11 @@ pub async fn report(
         unresolved_metadata_gaps,
         resolved_metadata_gaps,
         generated_at,
-    ) = sqlx::query_as::<_, (i64, i64, i64, Option<i64>, Option<i64>, i64, i64, String)>(
+        indexed_addresses,
+        indexed_signatures,
+        active_address_histories,
+        exhausted_address_histories,
+    ) = sqlx::query_as::<_, (i64, i64, i64, Option<i64>, Option<i64>, i64, i64, String, i64, i64, i64, i64)>(
         "SELECT
             (SELECT COUNT(*) FROM solana_observations
              WHERE cluster = $1 AND status = 'canonical' AND commitment = 'finalized'),
@@ -78,7 +86,11 @@ pub async fn report(
              WHERE cluster = $1 AND resolved_at IS NULL),
             (SELECT COUNT(*) FROM solana_metadata_gaps
              WHERE cluster = $1 AND resolved_at IS NOT NULL),
-            NOW()::text",
+            NOW()::text,
+            (SELECT COUNT(*) FROM solana_address_history_checkpoints WHERE cluster = $1),
+            (SELECT COALESCE(SUM(signatures_indexed), 0)::BIGINT FROM solana_address_history_checkpoints WHERE cluster = $1),
+            (SELECT COUNT(*) FROM solana_address_history_checkpoints WHERE cluster = $1 AND exhausted = FALSE),
+            (SELECT COUNT(*) FROM solana_address_history_checkpoints WHERE cluster = $1 AND exhausted = TRUE)",
     )
     .bind(cluster)
     .fetch_one(pool)
@@ -100,10 +112,14 @@ pub async fn report(
         cluster: cluster.to_owned(),
         provider: provider.to_owned(),
         provider_configured,
-        scope: "persisted_transaction_lookups",
+        scope: "persisted_transaction_and_address_history",
         completeness: "partial",
         history_complete: false,
         finalized_observations,
+        indexed_addresses,
+        indexed_signatures,
+        active_address_histories,
+        exhausted_address_histories,
         canonical_observations,
         orphaned_observations,
         observed_slot_range: earliest_slot
@@ -123,7 +139,7 @@ pub async fn report(
         limitations: vec![
             "This report summarizes persisted transaction lookups, not continuous address-history indexing.",
             "Observed slot bounds are sparse and do not prove that every slot or signature between them was indexed.",
-            "No address-history pagination checkpoint is currently persisted.",
+            "Address-history checkpoints are scoped to individual addresses and are returned by the address-history API; they are not a single cluster-wide cursor.",
             "Gap counts include only transaction lookups recorded by this application; provider retention and rate limits may hide additional history.",
         ],
         generated_at,
@@ -165,11 +181,22 @@ mod tests {
             include_str!("../../migrations/0002_solana_metadata_gaps.sql"),
             include_str!("../../migrations/0003_solana_malformed_metadata_gaps.sql"),
             include_str!("../../migrations/0004_solana_recovered_metadata.sql"),
+            include_str!("../../migrations/0005_solana_address_history.sql"),
         ] {
             sqlx::raw_sql(migration).execute(&pool).await.unwrap();
         }
 
         let suffix = std::process::id().to_string();
+        let history_address = format!("coverage-address-{suffix}");
+        sqlx::query(
+            "INSERT INTO solana_address_history_checkpoints
+             (cluster, address, provider, next_before, pages_indexed, signatures_indexed, exhausted, last_indexed_at)
+             VALUES ('devnet', $1, 'rpc.example.test', 'coverage-cursor', 2, 7, FALSE, NOW())",
+        )
+        .bind(&history_address)
+        .execute(&pool)
+        .await
+        .unwrap();
         for (signature, slot, commitment, status) in [
             (
                 format!("coverage-a-{suffix}"),
@@ -233,6 +260,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(report.finalized_observations, 2);
+        assert_eq!(report.indexed_addresses, 1);
+        assert_eq!(report.indexed_signatures, 7);
+        assert_eq!(report.active_address_histories, 1);
+        assert_eq!(report.exhausted_address_histories, 0);
         assert_eq!(report.canonical_observations, 2);
         assert_eq!(report.orphaned_observations, 1);
         assert_eq!(
@@ -248,6 +279,13 @@ mod tests {
         assert!(!report.history_complete);
         assert!(report.pagination_checkpoint.is_none());
 
+        sqlx::query(
+            "DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1",
+        )
+        .bind(&history_address)
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query(
             "DELETE FROM solana_metadata_gaps WHERE cluster = 'devnet' AND signature LIKE $1",
         )

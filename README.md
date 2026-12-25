@@ -66,6 +66,7 @@ Current development includes:
 * Solana token transfer evidence includes the configured cluster instead of assuming mainnet-beta
 * Solana transaction details classify account creation funding, token-account closure refunds when balance evidence is available, and transaction fees separately from ordinary transfers
 * Solana coverage reports summarize persisted finalized observations and recorded metadata gaps while explicitly marking history as partial
+* Solana address-history indexing now persists bounded finalized signature pages with an address-scoped resume cursor; indexed signatures are retrievable through the API, and indexing can be resumed one page at a time.
 * Token symbol detection
 * Token decimals detection
 * Human-readable token amounts
@@ -114,6 +115,25 @@ Ethereum supports the original transaction, ERC-20 transfer and fund-flow invest
 Coverage differs by chain. Solana and Bitcoin expose native balances and bounded activity. Zcash requires a configured node and provides address validation and public transaction records. Monero exposes public transaction metadata, not address balances or private transfer paths. Shielded/private data is not inferred or decrypted. Non-Ethereum connections do not yet include fund-flow graphs or multi-hop tracing.
 
 See [frontend setup and chain configuration](frontend/README.md) and [backend environment examples](backend/.env.example).
+
+
+### Solana address-history API
+
+Index one bounded page for a validated Solana address (default 100 signatures, maximum 1,000):
+
+```bash
+curl -X POST http://localhost:8080/api/v1/chains/solana/addresses/<ADDRESS>/history/index \
+  -H 'content-type: application/json' \
+  -d '{"limit":100}'
+```
+
+Repeat the POST request to continue from the persisted cursor. The response includes the cluster, provider, page count, indexed-signature count, next cursor, and whether the provider history is exhausted. Fetch the locally indexed signatures with:
+
+```bash
+curl 'http://localhost:8080/api/v1/chains/solana/addresses/<ADDRESS>/history?limit=100'
+```
+
+This is explicit, request-driven ingestion: it does not yet run as a continuous background address indexer, decode every indexed signature into movement evidence, or prove complete historical coverage. Provider retention and rate limits still apply.
 
 ## Development Direction
 

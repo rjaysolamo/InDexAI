@@ -6,12 +6,12 @@ mod tests;
 use crate::api::error::ApiError;
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
 };
 use provider::Provider;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -264,6 +264,14 @@ pub fn router(connections: Connections) -> Router {
         .route("/api/v1/chains/{chain}/status", get(status))
         .route("/api/v1/chains/{chain}/coverage", get(coverage))
         .route(
+            "/api/v1/chains/solana/addresses/{address}/history",
+            get(get_solana_address_history),
+        )
+        .route(
+            "/api/v1/chains/solana/addresses/{address}/history/index",
+            post(index_solana_address_history),
+        )
+        .route(
             "/api/v1/chains/{chain}/metadata-gaps/{signature}",
             get(metadata_gap),
         )
@@ -320,6 +328,208 @@ async fn coverage(
     .await
     .map_err(|_| bad_provider())?;
     Ok(Json(report))
+}
+
+#[derive(Debug, Deserialize)]
+struct SolanaAddressHistoryQuery {
+    limit: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+struct SolanaAddressHistoryResponse {
+    chain: &'static str,
+    cluster: String,
+    address: String,
+    total_signatures_indexed: i64,
+    has_more: bool,
+    checkpoint: Option<crate::indexer::solana_address_history::AddressHistoryCheckpoint>,
+    signatures: Vec<crate::indexer::solana_address_history::IndexedSignature>,
+}
+
+async fn get_solana_address_history(
+    State(state): State<Connections>,
+    Path(address): Path<String>,
+    Query(query): Query<SolanaAddressHistoryQuery>,
+) -> Result<Json<SolanaAddressHistoryResponse>> {
+    if !valid_target(Chain::Solana, "address", &address) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Invalid Solana address.".into(),
+        ));
+    }
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=500).contains(&limit) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "History result limit must be between 1 and 500.".into(),
+        ));
+    }
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Address-history persistence is unavailable.".into(),
+        )
+    })?;
+    let checkpoint =
+        crate::indexer::solana_address_history::checkpoint(pool, &state.solana_cluster, &address)
+            .await
+            .map_err(|_| bad_provider())?;
+    let signatures = crate::indexer::solana_address_history::recent_signatures(
+        pool,
+        &state.solana_cluster,
+        &address,
+        limit,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+    let total_signatures_indexed = checkpoint
+        .as_ref()
+        .map(|value| value.signatures_indexed)
+        .unwrap_or(0);
+
+    Ok(Json(SolanaAddressHistoryResponse {
+        chain: "solana",
+        cluster: state.solana_cluster.clone(),
+        address,
+        total_signatures_indexed,
+        has_more: total_signatures_indexed > signatures.len() as i64,
+        checkpoint,
+        signatures,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct IndexSolanaAddressHistoryRequest {
+    limit: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+struct IndexSolanaAddressHistoryResponse {
+    chain: &'static str,
+    cluster: String,
+    address: String,
+    provider: String,
+    page_size: u64,
+    indexed_page: bool,
+    page_signatures: usize,
+    checkpoint: crate::indexer::solana_address_history::AddressHistoryCheckpoint,
+    has_more: bool,
+    next_cursor: Option<String>,
+}
+
+async fn index_solana_address_history(
+    State(state): State<Connections>,
+    Path(address): Path<String>,
+    Json(request): Json<IndexSolanaAddressHistoryRequest>,
+) -> Result<Json<IndexSolanaAddressHistoryResponse>> {
+    if !valid_target(Chain::Solana, "address", &address) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Invalid Solana address.".into(),
+        ));
+    }
+    let limit = request.limit.unwrap_or(100);
+    if !(1..=1000).contains(&limit) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "History page size must be between 1 and 1000.".into(),
+        ));
+    }
+    crate::indexer::solana_coverage::validate_cluster(&state.solana_cluster).map_err(|_| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Unsupported Solana cluster configuration.".into(),
+        )
+    })?;
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Address-history persistence is unavailable.".into(),
+        )
+    })?;
+    let provider = state.provider(Chain::Solana);
+    let provider_name = provider.source();
+    let existing =
+        crate::indexer::solana_address_history::checkpoint(pool, &state.solana_cluster, &address)
+            .await
+            .map_err(|_| {
+                ApiError(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Unable to read the address-history checkpoint.".into(),
+                )
+            })?;
+
+    if let Some(checkpoint) = existing.as_ref()
+        && checkpoint.exhausted
+    {
+        return Ok(Json(IndexSolanaAddressHistoryResponse {
+            chain: "solana",
+            cluster: state.solana_cluster.clone(),
+            address,
+            provider: provider_name,
+            page_size: limit,
+            indexed_page: false,
+            page_signatures: 0,
+            has_more: false,
+            next_cursor: None,
+            checkpoint: checkpoint.clone(),
+        }));
+    }
+
+    let expected_before = existing
+        .as_ref()
+        .and_then(|checkpoint| checkpoint.next_before.as_deref());
+    let page =
+        adapters::get_solana_signature_page(provider, &address, expected_before, limit).await?;
+    let mut signatures = Vec::with_capacity(page.transactions.len());
+    for transaction in &page.transactions {
+        let slot = transaction
+            .position
+            .parse::<u64>()
+            .ok()
+            .and_then(|slot| i64::try_from(slot).ok())
+            .ok_or_else(malformed_provider)?;
+        signatures.push(crate::indexer::solana_address_history::SignatureRecord {
+            signature: transaction.hash.clone(),
+            slot,
+            succeeded: transaction.status == "Success",
+        });
+    }
+    let page_signatures = signatures.len();
+    let exhausted = !page.has_more;
+    let next_cursor = page.next_cursor.clone();
+    let checkpoint = crate::indexer::solana_address_history::persist_page(
+        pool,
+        crate::indexer::solana_address_history::AddressHistoryPage {
+            cluster: &state.solana_cluster,
+            address: &address,
+            provider: &provider_name,
+            expected_before,
+            next_before: next_cursor.as_deref(),
+            exhausted,
+            signatures: &signatures,
+        },
+    )
+    .await
+    .map_err(|_| {
+        ApiError(
+            StatusCode::CONFLICT,
+            "The address-history checkpoint changed or the page could not be persisted. Retry the request.".into(),
+        )
+    })?;
+
+    Ok(Json(IndexSolanaAddressHistoryResponse {
+        chain: "solana",
+        cluster: state.solana_cluster.clone(),
+        address,
+        provider: provider_name,
+        page_size: limit,
+        indexed_page: true,
+        page_signatures,
+        has_more: !checkpoint.exhausted,
+        next_cursor: checkpoint.next_before.clone(),
+        checkpoint,
+    }))
 }
 
 async fn metadata_gap(

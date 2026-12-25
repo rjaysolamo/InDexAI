@@ -29,6 +29,7 @@ async fn provider(result: serde_json::Value) -> (TransactionApiState, tokio::tas
     (
         TransactionApiState {
             rpc: RpcClient::new(url),
+            pool: None,
         },
         task,
     )

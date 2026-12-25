@@ -22,11 +22,11 @@ function shortSignature(value: string) {
 
 function formatRawAmount(raw: string, decimals: number | null) {
   if (decimals === null) return raw;
-  if (!/^\\d+$/.test(raw) || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+  if (!/^\d+$/.test(raw) || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
     return raw;
   }
 
-  const normalized = raw.replace(/^0+(?=\\d)/, "");
+  const normalized = raw.replace(/^0+(?=\d)/, "");
   if (decimals === 0) return normalized;
 
   const padded = normalized.padStart(decimals + 1, "0");
@@ -345,7 +345,7 @@ export default function SolanaIndexer() {
                     <div className="overflow-x-auto">
                       <table className="data-table w-full">
                         <thead>
-                          <tr><th>Hop</th><th>From</th><th>To</th><th>Asset / amount</th><th>Slot</th><th>Transaction</th></tr>
+                          <tr><th>Hop</th><th>From</th><th>To</th><th>Asset / amount</th><th>Slot</th><th>Instruction</th><th>Program</th><th>Provider</th><th>Observed</th><th>Transaction</th></tr>
                         </thead>
                         <tbody>
                           {traceResult.edges.map((edge) => (
@@ -358,6 +358,10 @@ export default function SolanaIndexer() {
                                 {edge.kind === "native_transfer" ? " SOL" : edge.mint ? ` · ${shortSignature(edge.mint)}` : " · Token"}
                               </td>
                               <td>{edge.slot.toLocaleString()}</td>
+                              <td>{edge.instruction_index}{edge.inner_instruction_index === null ? "" : `.${edge.inner_instruction_index}`}</td>
+                              <td><code title={edge.program}>{shortSignature(edge.program)}</code></td>
+                              <td>{edge.provider}</td>
+                              <td>{new Date(edge.observed_at).toLocaleString()}</td>
                               <td>
                                 <a className="text-link" href={`https://explorer.solana.com/tx/${encodeURIComponent(edge.signature)}?cluster=${encodeURIComponent(traceResult.cluster)}`} target="_blank" rel="noreferrer">
                                   <code title={edge.signature}>{shortSignature(edge.signature)}</code>

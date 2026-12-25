@@ -197,7 +197,6 @@ async fn error_response_does_not_expose_provider_details() {
     assert!(!String::from_utf8_lossy(&body).contains("private-key"));
 }
 
-
 #[tokio::test]
 async fn ethereum_address_history_rejects_invalid_addresses_before_database_access() {
     let (state, task) = provider(json!({})).await;

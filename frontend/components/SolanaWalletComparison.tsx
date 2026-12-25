@@ -36,6 +36,7 @@ export default function SolanaWalletComparison() {
   const [leftResult, setLeftResult] = useState<SolanaTraceResult | null>(null);
   const [rightResult, setRightResult] = useState<SolanaTraceResult | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<{ side: Side; index: number } | null>(null);
+  const [selectedPathIndex, setSelectedPathIndex] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -106,6 +107,40 @@ export default function SolanaWalletComparison() {
     return { shared, matching, nodes: [...nodes.values()], edges };
   }, [leftResult, rightResult]);
 
+  const paths = useMemo(() => {
+    if (!leftResult || !rightResult) return [];
+    const allEdges = [
+      ...leftResult.edges,
+      ...rightResult.edges.filter((edge) => !leftResult.edges.some((candidate) => evidenceKey(candidate) === evidenceKey(edge))),
+    ];
+    const findPaths = (start: string, target: string, direction: "A → B" | "B → A") => {
+      const found: { direction: "A → B" | "B → A"; edges: SolanaTraceEdge[] }[] = [];
+      const visit = (address: string, used: Set<string>, path: SolanaTraceEdge[]) => {
+        if (found.length >= 5) return;
+        if (address === target) {
+          found.push({ direction, edges: path });
+          return;
+        }
+        if (path.length >= 4) return;
+        for (const edge of allEdges) {
+          if (edge.source !== address || used.has(edge.destination)) continue;
+          const nextUsed = new Set(used);
+          nextUsed.add(edge.destination);
+          visit(edge.destination, nextUsed, [...path, edge]);
+          if (found.length >= 5) return;
+        }
+      };
+      visit(start, new Set([start]), []);
+      return found;
+    };
+    return [
+      ...findPaths(leftResult.root, rightResult.root, "A → B"),
+      ...findPaths(rightResult.root, leftResult.root, "B → A"),
+    ];
+  }, [leftResult, rightResult]);
+
+  const selectedPath = selectedPathIndex === null ? null : paths[selectedPathIndex];
+  const selectedPathKeys = new Set(selectedPath?.edges.map(evidenceKey) ?? []);
   const selected = selectedEdge && (selectedEdge.side === "A" ? leftResult?.edges[selectedEdge.index] : rightResult?.edges[selectedEdge.index]);
 
   async function compareWallets() {
@@ -124,6 +159,7 @@ export default function SolanaWalletComparison() {
     setLeftResult(null);
     setRightResult(null);
     setSelectedEdge(null);
+    setSelectedPathIndex(null);
     try {
       const [leftTrace, rightTrace] = await Promise.all([
         traceSolanaAddress(left, 2, 50),
@@ -173,6 +209,46 @@ export default function SolanaWalletComparison() {
               <span className="tag">Wallet B · {rightResult.edges.length} transfers</span>
               <span className="tag">{comparison.shared.size} shared nodes</span>
               <span className="tag">{comparison.matching.length} identical records</span>
+            </div>
+
+            <div className="rounded-lg border p-3 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">Investigation paths</h3>
+                <span className="tag">{paths.length} found · max 4 hops</span>
+              </div>
+              <p className="muted text-sm">Directed paths are calculated only from the transfer edges returned by the two traces. Up to five paths per direction are shown.</p>
+              {paths.length ? (
+                <div className="space-y-2">
+                  {paths.map((path, index) => (
+                    <button
+                      key={`${path.direction}-${path.edges.map(evidenceKey).join("|")}`}
+                      type="button"
+                      className={`w-full rounded-lg border p-3 text-left text-sm ${selectedPathIndex === index ? "border-amber-400 bg-amber-400/10" : ""}`}
+                      aria-pressed={selectedPathIndex === index}
+                      onClick={() => { setSelectedPathIndex(selectedPathIndex === index ? null : index); setSelectedEdge(null); }}
+                    >
+                      <span className="font-semibold">{path.direction} · {path.edges.length} hop{path.edges.length === 1 ? "" : "s"}</span>
+                      <span className="mt-1 block break-all text-xs muted">
+                        {path.edges[0].source} {path.edges.map((edge) => ` → ${shortAddress(edge.destination)}`).join("")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted text-sm">No directed path was found between these roots in the returned evidence. This does not establish that no connection exists.</p>
+              )}
+              {selectedPath && (
+                <div className="space-y-2" aria-live="polite">
+                  <h4 className="text-sm font-semibold">Selected path evidence</h4>
+                  {selectedPath.edges.map((edge, index) => (
+                    <div key={evidenceKey(edge)} className="rounded border p-2 text-xs">
+                      <p className="font-semibold">Hop {index + 1}: {shortAddress(edge.source)} → {shortAddress(edge.destination)}</p>
+                      <p>{formatAmount(edge.raw_amount, edge.decimals)} {assetLabel(edge)} · slot {edge.slot.toLocaleString()}</p>
+                      <code title={edge.signature}>{shortAddress(edge.signature)}</code>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-4 text-xs muted">
@@ -228,8 +304,8 @@ export default function SolanaWalletComparison() {
                       <path
                         d={`M ${sx} ${sy} C ${sx + bend} ${sy}, ${tx - bend} ${ty}, ${tx} ${ty}`}
                         fill="none"
-                        stroke={isSelected ? "#f59e0b" : color}
-                        strokeWidth={isSelected ? 3.5 : 1.8}
+                        stroke={isSelected || selectedPathKeys.has(evidenceKey(edge)) ? "#f59e0b" : color}
+                        strokeWidth={isSelected ? 3.5 : selectedPathKeys.has(evidenceKey(edge)) ? 3 : 1.8}
                         strokeOpacity={isSelected ? 1 : 0.62}
                         markerEnd={side === "A" ? "url(#wallet-compare-arrow-a)" : "url(#wallet-compare-arrow-b)"}
                       />

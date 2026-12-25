@@ -423,6 +423,16 @@ mod tests {
         let initial = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
         assert_eq!(initial[0].signature, available_signature);
 
+        sqlx::query(
+            "DELETE FROM solana_address_movement_decodes
+             WHERE cluster = 'devnet' AND address = $1 AND signature = $2",
+        )
+        .bind(&address)
+        .bind(&blocked_signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+
         crate::indexer::solana_metadata_gaps::record(
             &pool,
             "devnet",

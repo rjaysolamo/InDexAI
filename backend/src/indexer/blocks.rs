@@ -180,9 +180,10 @@ mod tests {
         assert_eq!(block.transaction_count, 1);
         assert_eq!(block.transactions[0].nonce, 2);
         assert_eq!(block.transactions[0].transaction_index, 0);
+        let expected_to = format!("0x{}", "f".repeat(40));
         assert_eq!(
             block.transactions[0].to_address.as_deref(),
-            Some(format!("0x{}", "f".repeat(40)).as_str())
+            Some(expected_to.as_str())
         );
     }
 

@@ -116,9 +116,8 @@ pub fn parse_movements(transaction: &Value, network: &str) -> Result<Vec<SolanaM
         });
     }
 
-    movements.sort_by_key(|movement| {
-        (movement.instruction_index, movement.inner_instruction_index)
-    });
+    movements
+        .sort_by_key(|movement| (movement.instruction_index, movement.inner_instruction_index));
     Ok(movements)
 }
 

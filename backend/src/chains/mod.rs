@@ -616,8 +616,10 @@ struct DecodeSolanaAddressMovementsResponse {
     checked_signatures: usize,
     newly_decoded_signatures: usize,
     persisted_movements: usize,
+    failed_signatures: usize,
+    deferred_signatures: i64,
     has_pending_signatures: bool,
-    coverage_notice: &'static str,
+    coverage_notice: String,
 }
 
 async fn decode_solana_address_movements(
@@ -664,10 +666,34 @@ async fn decode_solana_address_movements(
     let checked_signatures = pending.len();
     let mut newly_decoded_signatures = 0;
     let mut persisted_movements = 0;
+    let mut failed_signatures = 0;
 
     for signature in pending {
         let movements = if signature.succeeded {
-            let transaction = adapters::solana_transaction(&signature.signature, provider).await?;
+            let transaction =
+                match adapters::solana_transaction(&signature.signature, provider).await {
+                    Ok(transaction) => transaction,
+                    Err(error) => {
+                        crate::indexer::solana_metadata_gaps::record(
+                            pool,
+                            &state.solana_cluster,
+                            &signature.signature,
+                            &provider_name,
+                            error.0,
+                            error.1 == MALFORMED_PROVIDER_MESSAGE,
+                        )
+                        .await
+                        .map_err(|_| {
+                            ApiError(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "Unable to persist the Solana transaction metadata gap.".into(),
+                            )
+                        })?;
+                        failed_signatures += 1;
+                        continue;
+                    }
+                };
+
             let transaction_signature = transaction
                 .pointer("/transaction/signatures/0")
                 .and_then(Value::as_str);
@@ -675,14 +701,55 @@ async fn decode_solana_address_movements(
             if transaction_signature != Some(signature.signature.as_str())
                 || slot.and_then(|value| i64::try_from(value).ok()) != Some(signature.slot)
             {
-                return Err(malformed_provider());
+                crate::indexer::solana_metadata_gaps::record(
+                    pool,
+                    &state.solana_cluster,
+                    &signature.signature,
+                    &provider_name,
+                    StatusCode::BAD_GATEWAY,
+                    true,
+                )
+                .await
+                .map_err(|_| {
+                    ApiError(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Unable to persist the malformed Solana transaction gap.".into(),
+                    )
+                })?;
+                failed_signatures += 1;
+                continue;
             }
 
-            crate::indexer::solana_movements::parse_movements(&transaction, &state.solana_cluster)
-                .map_err(|_| malformed_provider())?
-                .into_iter()
-                .filter(|movement| movement.source == address || movement.destination == address)
-                .collect::<Vec<_>>()
+            match crate::indexer::solana_movements::parse_movements(
+                &transaction,
+                &state.solana_cluster,
+            ) {
+                Ok(movements) => movements
+                    .into_iter()
+                    .filter(|movement| {
+                        movement.source == address || movement.destination == address
+                    })
+                    .collect::<Vec<_>>(),
+                Err(_) => {
+                    crate::indexer::solana_metadata_gaps::record(
+                        pool,
+                        &state.solana_cluster,
+                        &signature.signature,
+                        &provider_name,
+                        StatusCode::BAD_GATEWAY,
+                        true,
+                    )
+                    .await
+                    .map_err(|_| {
+                        ApiError(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "Unable to persist the malformed Solana movement gap.".into(),
+                        )
+                    })?;
+                    failed_signatures += 1;
+                    continue;
+                }
+            }
         } else {
             // Failed transactions have no executed movement evidence, but are marked decoded
             // so every subsequent request does not retry the same signature.
@@ -704,6 +771,18 @@ async fn decode_solana_address_movements(
             newly_decoded_signatures += 1;
             persisted_movements += movement_count;
         }
+        crate::indexer::solana_metadata_gaps::resolve(
+            pool,
+            &state.solana_cluster,
+            &signature.signature,
+        )
+        .await
+        .map_err(|_| {
+            ApiError(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Unable to resolve the Solana transaction metadata gap.".into(),
+            )
+        })?;
     }
 
     let remaining = crate::indexer::solana_movement_store::pending_decodes(
@@ -714,6 +793,20 @@ async fn decode_solana_address_movements(
     )
     .await
     .map_err(|_| bad_provider())?;
+    let deferred_signatures = crate::indexer::solana_movement_store::deferred_decodes(
+        pool,
+        &state.solana_cluster,
+        &address,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+    let coverage_notice = if deferred_signatures > 0 {
+        format!(
+            "Only signatures already indexed for this address are decoded. {deferred_signatures} signature(s) are deferred because transaction metadata is unavailable or malformed; retryable gaps are handled by the metadata recovery worker. Provider retention and finalized-history limits still apply."
+        )
+    } else {
+        "Only signatures already indexed for this address are decoded. Run address-history indexing first and repeat bounded decode batches to expand coverage. Provider retention and finalized-history limits still apply.".into()
+    };
 
     Ok(Json(DecodeSolanaAddressMovementsResponse {
         chain: "solana",
@@ -723,8 +816,10 @@ async fn decode_solana_address_movements(
         checked_signatures,
         newly_decoded_signatures,
         persisted_movements,
+        failed_signatures,
+        deferred_signatures,
         has_pending_signatures: !remaining.is_empty(),
-        coverage_notice: "Only signatures already indexed for this address are decoded. Run address-history indexing first and repeat bounded decode batches to expand coverage. Provider retention and finalized-history limits still apply.",
+        coverage_notice,
     }))
 }
 

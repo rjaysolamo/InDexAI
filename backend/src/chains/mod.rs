@@ -674,16 +674,11 @@ async fn decode_solana_address_movements(
                 return Err(malformed_provider());
             }
 
-            crate::indexer::solana_movements::parse_movements(
-                &transaction,
-                &state.solana_cluster,
-            )
-            .map_err(|_| malformed_provider())?
-            .into_iter()
-            .filter(|movement| {
-                movement.source == address || movement.destination == address
-            })
-            .collect::<Vec<_>>()
+            crate::indexer::solana_movements::parse_movements(&transaction, &state.solana_cluster)
+                .map_err(|_| malformed_provider())?
+                .into_iter()
+                .filter(|movement| movement.source == address || movement.destination == address)
+                .collect::<Vec<_>>()
         } else {
             // Failed transactions have no executed movement evidence, but are marked decoded
             // so every subsequent request does not retry the same signature.

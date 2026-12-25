@@ -371,6 +371,49 @@ mod tests {
             .await
             .is_err());
 
+        let second_address = format!("decode-address-next-{suffix}");
+        sqlx::query(
+            "INSERT INTO solana_address_history_checkpoints (cluster, address, provider)
+             VALUES ('devnet', $1, 'rpc.example.test')",
+        )
+        .bind(&second_address)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO solana_address_history_signatures
+             (cluster, address, signature, slot, succeeded, provider)
+             VALUES ('devnet', $1, $2, 20, TRUE, 'rpc.example.test')",
+        )
+        .bind(&second_address)
+        .bind(&blocked_signature)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 100)
+                .await
+                .unwrap(),
+            vec![address.clone(), second_address.clone()]
+        );
+        assert!(persist_decoded(
+            &pool,
+            "devnet",
+            &address,
+            &blocked_signature,
+            "rpc.example.test",
+            &[],
+        )
+        .await
+        .unwrap());
+        assert_eq!(
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 100)
+                .await
+                .unwrap(),
+            vec![second_address.clone()]
+        );
+
         let initial = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
         assert_eq!(initial[0].signature, blocked_signature);
 
@@ -412,6 +455,11 @@ mod tests {
 
         sqlx::query("DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1")
             .bind(&address)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1")
+            .bind(&second_address)
             .execute(&pool)
             .await
             .unwrap();

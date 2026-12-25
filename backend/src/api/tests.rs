@@ -1,6 +1,43 @@
+
+#[tokio::test]
+async fn ethereum_address_history_rejects_invalid_addresses_before_database_access() {
+    let (state, task) = provider(json!({})).await;
+    let response = get_ethereum_address_transactions(
+        State(state),
+        Path("not-an-address".to_owned()),
+        Query(EthereumAddressTransactionsQuery {
+            limit: None,
+            offset: None,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    task.abort();
+}
+
+#[tokio::test]
+async fn ethereum_address_history_requires_database_storage() {
+    let (state, task) = provider(json!({})).await;
+    let response = get_ethereum_address_transactions(
+        State(state),
+        Path(format!("0x{}", "a".repeat(40))),
+        Query(EthereumAddressTransactionsQuery {
+            limit: None,
+            offset: None,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    task.abort();
+}
 use super::{
     address_transactions::get_address_transactions_handler,
     blocks::get_block,
+    ethereum_address_transactions::{
+        EthereumAddressTransactionsQuery, get_ethereum_address_transactions,
+    },
     error::ApiError,
     logs::{get_fund_flow, get_logs},
     transactions::{TransactionApiState, get_transaction_handler},
@@ -11,6 +48,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
     response::IntoResponse,
+    extract::Query,
     routing::post,
 };
 use serde_json::json;

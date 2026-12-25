@@ -52,8 +52,7 @@ export default function SolanaWalletComparison() {
     const shared = new Set([...leftSet].filter((address) => rightSet.has(address)));
     const rightKeys = new Set(rightResult.edges.map(evidenceKey));
     const matching = leftResult.edges.filter((edge) => rightKeys.has(evidenceKey(edge)));
-    const nodes = new Map<string, VisualNode>();
-    const addTraceNodes = (result: SolanaTraceResult, side: Side, rootY: number) => {
+    const buildTraceNodes = (result: SolanaTraceResult, side: Side, rootY: number): VisualNode[] => {
       const depths = new Map<string, number>([[result.root, 0]]);
       for (const edge of result.edges) {
         depths.set(edge.source, Math.min(depths.get(edge.source) ?? edge.depth - 1, edge.depth - 1));
@@ -66,23 +65,26 @@ export default function SolanaWalletComparison() {
         values.push(address);
         columns.set(depth, values);
       }
+      const traceNodes: VisualNode[] = [];
       for (const [depth, addresses] of columns) {
         addresses.sort();
         addresses.forEach((address, index) => {
-          const existing = nodes.get(address);
-          if (existing) {
-            if (!existing.sides.includes(side)) existing.sides.push(side);
-            return;
-          }
           const laneOffset = side === "A" ? -1 : 1;
           const y = depth === 0 ? rootY : rootY + (index - (addresses.length - 1) / 2) * 92;
-          nodes.set(address, { address, depth, x: 70 + depth * 260, y, sides: [side] });
-          if (depth > 0 && shared.has(address)) nodes.set(address, { address, depth, x: 70 + depth * 260, y: 230 + laneOffset * 0, sides: [side] });
+          traceNodes.push({ address, depth, x: 70 + depth * 260, y: depth > 0 && shared.has(address) ? 230 + laneOffset * 0 : y, sides: [side] });
         });
       }
+      return traceNodes;
     };
-    addTraceNodes(leftResult, "A", 125);
-    addTraceNodes(rightResult, "B", 345);
+    const nodes = new Map<string, VisualNode>();
+    for (const node of [...buildTraceNodes(leftResult, "A", 125), ...buildTraceNodes(rightResult, "B", 345)]) {
+      const existing = nodes.get(node.address);
+      if (existing) {
+        if (!existing.sides.includes(node.sides[0])) existing.sides.push(node.sides[0]);
+      } else {
+        nodes.set(node.address, node);
+      }
+    }
     for (const [sharedIndex, address] of [...shared].sort().entries()) {
       const depth = Math.min(
         ...[leftResult, rightResult].flatMap((result) => result.edges

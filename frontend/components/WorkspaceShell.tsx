@@ -42,7 +42,7 @@ function Shell({ children }: { children: ReactNode }) {
       </a>
       <div className="mobile-bar">
         <Link href="/" className="brand">
-          <span className="brand-mark">i</span> InDex<span>AI</span>
+          InDex<span>AI</span>
         </Link>
         <button
           className="icon-button"
@@ -55,7 +55,6 @@ function Shell({ children }: { children: ReactNode }) {
       </div>
       <aside className={`sidebar ${open ? "is-open" : ""}`}>
         <Link href="/" className="brand" onClick={() => setOpen(false)}>
-          <span className="brand-mark">i</span>
           <span>
             InDex<span className="brand-ai">AI</span>
             <small>ON-CHAIN INTELLIGENCE</small>

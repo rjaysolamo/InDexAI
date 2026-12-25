@@ -59,10 +59,6 @@ pub async fn report(
 
     let (
         finalized_observations,
-        indexed_addresses,
-        indexed_signatures,
-        active_address_histories,
-        exhausted_address_histories,
         canonical_observations,
         orphaned_observations,
         earliest_slot,

@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { traceSolanaAddress, type SolanaTraceEdge, type SolanaTraceResult } from "@/lib/api";
 import { validIdentifier } from "@/lib/chains";
 
 type Side = "A" | "B";
 type VisualNode = { address: string; x: number; y: number; depth: number; sides: Side[] };
+type LabelColor = "blue" | "emerald" | "amber" | "rose" | "violet" | "cyan" | "slate";
+const LABEL_COLORS: Record<LabelColor, { label: string; fill: string; border: string }> = { blue: { label: "Blue", fill: "#2563eb", border: "#60a5fa" }, emerald: { label: "Emerald", fill: "#059669", border: "#34d399" }, amber: { label: "Amber", fill: "#b7791f", border: "#f6d365" }, rose: { label: "Rose", fill: "#e11d48", border: "#fb7185" }, violet: { label: "Violet", fill: "#7c3aed", border: "#a78bfa" }, cyan: { label: "Cyan", fill: "#0891b2", border: "#22d3ee" }, slate: { label: "Slate", fill: "#475569", border: "#94a3b8" } };
+const LABEL_STORAGE_KEY = "indexai.solana.visualizer.address-labels.v1";
 
 function shortAddress(value: string) {
   return value.length > 20 ? `${value.slice(0, 9)}…${value.slice(-7)}` : value;
@@ -37,8 +40,39 @@ export default function SolanaWalletComparison() {
   const [rightResult, setRightResult] = useState<SolanaTraceResult | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<{ side: Side; index: number } | null>(null);
   const [selectedPathIndex, setSelectedPathIndex] = useState<number | null>(null);
+  const [selectedNodeAddress, setSelectedNodeAddress] = useState<string | null>(null);
+  const [addressLabels, setAddressLabels] = useState<Record<string, string>>({});
+  const [addressColors, setAddressColors] = useState<Record<string, LabelColor>>({});
+  const [labelsLoaded, setLabelsLoaded] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(LABEL_STORAGE_KEY);
+      if (stored) {
+        const parsed: unknown = JSON.parse(stored);
+        if (parsed && typeof parsed === "object") {
+          const value = parsed as { labels?: unknown; colors?: unknown };
+          if (value.labels && typeof value.labels === "object") setAddressLabels(value.labels as Record<string, string>);
+          if (value.colors && typeof value.colors === "object") setAddressColors(value.colors as Record<string, LabelColor>);
+        }
+      }
+    } catch {
+      // Browser storage is optional; never block graph rendering.
+    } finally {
+      setLabelsLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!labelsLoaded) return;
+    try {
+      window.localStorage.setItem(LABEL_STORAGE_KEY, JSON.stringify({ labels: addressLabels, colors: addressColors }));
+    } catch {
+      // Edits remain available for this session if storage is unavailable.
+    }
+  }, [addressLabels, addressColors, labelsLoaded]);
 
   const leftValid = validIdentifier("solana", "address", leftAddress.trim());
   const rightValid = validIdentifier("solana", "address", rightAddress.trim());
@@ -257,7 +291,8 @@ export default function SolanaWalletComparison() {
               <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Shared counterparty</span>
             </div>
 
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]">
+            <div className="overflow-auto rounded-xl border bg-slate-950 p-3">
               <svg
                 role="group"
                 aria-label="Combined Solana wallet relationship graph"
@@ -316,12 +351,25 @@ export default function SolanaWalletComparison() {
                 {comparison.nodes.map((node) => {
                   const shared = node.sides.length === 2;
                   const root = node.depth === 0;
-                  const fill = shared ? "#d69e2e" : node.sides[0] === "A" ? "#2563eb" : "#059669";
+                  const colorKey = addressColors[node.address] ?? (shared ? "amber" : node.sides[0] === "A" ? "blue" : "emerald");
+                  const color = LABEL_COLORS[colorKey];
+                  const label = addressLabels[node.address]?.trim();
+                  const isSelected = selectedNodeAddress === node.address;
                   return (
                     <g
                       key={node.address}
-                      role="img"
-                      aria-label={`${shared ? "Shared counterparty" : `Wallet ${node.sides[0]} address`} ${node.address}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Edit label for ${node.address}`}
+                      aria-pressed={isSelected}
+                      onClick={() => setSelectedNodeAddress(node.address)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedNodeAddress(node.address);
+                        }
+                      }}
+                      style={{ cursor: "pointer", outline: "none" }}
                     >
                       <rect
                         x={node.x - 76}
@@ -329,13 +377,13 @@ export default function SolanaWalletComparison() {
                         width="152"
                         height="50"
                         rx="9"
-                        fill={fill}
-                        fillOpacity={root ? 0.96 : 0.82}
-                        stroke={shared ? "#f6d365" : fill}
-                        strokeWidth={shared ? 3 : 1}
+                        fill={color.fill}
+                        fillOpacity={root ? 0.98 : 0.88}
+                        stroke={isSelected ? "#ffffff" : color.border}
+                        strokeWidth={isSelected ? 3.5 : shared ? 2.5 : 1.2}
                       />
                       <text x={node.x} y={node.y - 5} textAnchor="middle" fill="#ffffff" fontSize="9" fontWeight="700">
-                        {root ? `WALLET ${node.sides[0]} · ROOT` : shared ? "SHARED COUNTERPARTY" : `WALLET ${node.sides[0]} · HOP ${node.depth}`}
+                        {label ? (label.length > 22 ? `${label.slice(0, 19)}…` : label) : root ? `WALLET ${node.sides[0]} · ROOT` : shared ? "SHARED COUNTERPARTY" : `WALLET ${node.sides[0]} · HOP ${node.depth}`}
                       </text>
                       <text x={node.x} y={node.y + 12} textAnchor="middle" fill="#ffffff" fontSize="10">
                         {shortAddress(node.address)}
@@ -345,6 +393,30 @@ export default function SolanaWalletComparison() {
                   );
                 })}
               </svg>
+            </div>
+            <aside className="rounded-xl border p-4 space-y-3">
+              <div>
+                <h3 className="font-semibold">Address details</h3>
+                <p className="muted text-xs">Select a node to add an investigator label and color.</p>
+              </div>
+              {selectedNodeAddress && comparison.nodes.some((node) => node.address === selectedNodeAddress) ? (
+                <>
+                  <code className="block break-all text-xs">{selectedNodeAddress}</code>
+                  <label className="block space-y-1">
+                    <span className="input-label">Investigator label</span>
+                    <input className="text-input" maxLength={48} placeholder="e.g. Exchange deposit wallet" value={addressLabels[selectedNodeAddress] ?? ""} onChange={(event) => setAddressLabels((current) => ({ ...current, [selectedNodeAddress]: event.target.value }))} />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="input-label">Label color</span>
+                    <select className="text-input" value={addressColors[selectedNodeAddress] ?? (comparison.nodes.find((node) => node.address === selectedNodeAddress)?.sides.length === 2 ? "amber" : comparison.nodes.find((node) => node.address === selectedNodeAddress)?.sides[0] === "A" ? "blue" : "emerald")} onChange={(event) => setAddressColors((current) => ({ ...current, [selectedNodeAddress]: event.target.value as LabelColor }))}>
+                      {Object.entries(LABEL_COLORS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" className="button secondary w-full" onClick={() => { setAddressLabels((current) => { const next = { ...current }; delete next[selectedNodeAddress]; return next; }); setAddressColors((current) => { const next = { ...current }; delete next[selectedNodeAddress]; return next; }); }}>Reset label and color</button>
+                </>
+              ) : <p className="muted text-sm">Choose a wallet node in the graph to edit it.</p>}
+              <p className="muted text-xs">Labels and colors are saved in this browser only, not on-chain or shared with other investigators.</p>
+            </aside>
             </div>
 
             {selected && (

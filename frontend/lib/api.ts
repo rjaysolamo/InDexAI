@@ -348,3 +348,53 @@ export const decodeSolanaAddressMovements = (address: string, limit = 4) =>
     solanaAddressPath(address) + "/movements/decode",
     { limit },
   );
+
+
+export type SolanaTraceEdge = {
+  source: string;
+  destination: string;
+  signature: string;
+  slot: number;
+  kind: "native_transfer" | "token_transfer" | string;
+  mint: string | null;
+  raw_amount: string;
+  decimals: number | null;
+  program: string;
+  instruction_index: number;
+  inner_instruction_index: number | null;
+  provider: string;
+  observed_at: string;
+  depth: number;
+};
+
+export type SolanaTraceCoverage = {
+  address: string;
+  signatures_indexed: number;
+  signatures_decoded: number;
+  has_pending_signatures: boolean;
+  history_exhausted: boolean;
+  coverage_complete: boolean;
+};
+
+export type SolanaTraceResponse = {
+  chain: "solana";
+  cluster: string;
+  root: string;
+  max_depth: number;
+  max_edges: number;
+  edges: SolanaTraceEdge[];
+  visited_addresses: string[];
+  coverage: SolanaTraceCoverage[];
+  truncated: boolean;
+  coverage_notice: string;
+};
+
+export const traceSolanaWallet = (
+  address: string,
+  max_depth = 2,
+  max_edges = 50,
+) =>
+  postJson<SolanaTraceResponse>(solanaAddressPath(address) + "/trace", {
+    max_depth,
+    max_edges,
+  });

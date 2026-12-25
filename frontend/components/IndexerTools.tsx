@@ -1,5 +1,7 @@
 "use client";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { CHAINS, CHAIN_NAMES, type Chain } from "@/lib/chains";
 import {
   getBlock,
   scanErc20,
@@ -10,11 +12,12 @@ import TransferTable from "@/components/TransferTable";
 
 function blockNumber(value: string, minimum: number) {
   const number = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < minimum)
+  if (!/^\\d+$/.test(value) || !Number.isSafeInteger(number) || number < minimum)
     throw new Error(`Enter a whole block number of at least ${minimum}.`);
   return number;
 }
 export default function IndexerTools() {
+  const [selectedChain, setSelectedChain] = useState<Chain>("ethereum");
   const [block, setBlock] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -58,8 +61,36 @@ export default function IndexerTools() {
       setScanning(false);
     }
   }
+  const isEthereum = selectedChain === "ethereum";
+
   return (
     <div className="space-y-6">
+      <section className="panel">
+        <div className="panel-body">
+          <label className="input-label" htmlFor="indexer-chain">Blockchain network</label>
+          <select
+            id="indexer-chain"
+            className="text-input"
+            value={selectedChain}
+            onChange={(event) => {
+              setSelectedChain(event.target.value as Chain);
+              setBlockResult(null);
+              setScanResult(null);
+              setBlockError("");
+              setScanError("");
+            }}
+          >
+            {CHAINS.map((chain) => (
+              <option key={chain} value={chain}>{CHAIN_NAMES[chain]}</option>
+            ))}
+          </select>
+          <p className="muted mt-2">
+            Select a network to see the indexing capabilities currently available for it.
+          </p>
+        </div>
+      </section>
+      {isEthereum ? (
+        <>
       <section className="panel">
         <div className="panel-heading">
           <h2>Scan ERC-20 transfers</h2>
@@ -158,6 +189,37 @@ export default function IndexerTools() {
           )}
         </div>
       </section>
+        </>
+      ) : (
+        <section className="panel">
+          <div className="panel-heading">
+            <h2>{CHAIN_NAMES[selectedChain]} adapter</h2>
+            <span className="tag">Indexing tools not available yet</span>
+          </div>
+          <div className="panel-body space-y-3">
+            <p className="muted">
+              {CHAIN_NAMES[selectedChain]} is part of InDexAI&apos;s supported chain
+              lookup layer, but block-range indexing tools for this network have
+              not been implemented yet. We will expose tools here only when the
+              backend adapter supports them.
+            </p>
+            <div className="rounded-lg border p-4">
+              <h3 className="font-semibold mb-2">Available now</h3>
+              <p className="muted">
+                Address and transaction exploration, subject to the configured
+                provider and the network&apos;s data model.
+              </p>
+              <Link className="button secondary mt-3" href="/chains">
+                View chain connections
+              </Link>
+            </div>
+            <p className="muted">
+              Next implementation target: Solana indexing with resumable
+              progress and explicit coverage reporting.
+            </p>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

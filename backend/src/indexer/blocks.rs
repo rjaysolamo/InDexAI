@@ -171,10 +171,7 @@ fn is_hex_quantity(value: &str) -> bool {
 pub async fn index_block(rpc: &RpcClient, block_number: u64) -> Result<Block> {
     let block_tag = format!("0x{block_number:x}");
     let response = rpc
-        .call(
-            "eth_getBlockByNumber",
-            serde_json::json!([block_tag, true]),
-        )
+        .call("eth_getBlockByNumber", serde_json::json!([block_tag, true]))
         .await?;
 
     if response.is_null() {
@@ -236,7 +233,10 @@ fn parse_transaction(value: &Value) -> Result<BlockTransaction> {
             .get("maxPriorityFeePerGas")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        input: value.get("input").and_then(Value::as_str).map(str::to_owned),
+        input: value
+            .get("input")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         transaction_type: value.get("type").and_then(Value::as_str).map(str::to_owned),
         nonce: parse_quantity(required_string(value, "nonce")?, "transaction nonce")?,
         transaction_index: parse_quantity(

@@ -18,8 +18,8 @@ use serde::Serialize;
 use std::net::SocketAddr;
 
 use api::address_transactions::get_address_transactions_handler;
-use api::ethereum_address_transactions::get_ethereum_address_transactions;
 use api::addresses::get_address;
+use api::ethereum_address_transactions::get_ethereum_address_transactions;
 use api::blocks::get_block;
 use api::investigations::get_investigation;
 use api::logs::{get_fund_flow, get_logs};

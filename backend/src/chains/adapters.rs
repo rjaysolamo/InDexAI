@@ -687,7 +687,7 @@ fn validate_solana_transaction(value: &Value) -> Result<()> {
     Ok(())
 }
 
-async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Value> {
+pub(super) async fn solana_transaction(signature: &str, provider: &Provider) -> Result<Value> {
     const MAX_ATTEMPTS: u32 = 3;
 
     for attempt in 0..MAX_ATTEMPTS {

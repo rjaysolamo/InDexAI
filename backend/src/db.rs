@@ -30,6 +30,11 @@ pub async fn initialize(config: &Config) -> Result<PgPool> {
     ))
     .execute(&pool)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../migrations/0006_solana_address_movements.sql"
+    ))
+    .execute(&pool)
+    .await?;
 
     println!("Database connection successful.");
 

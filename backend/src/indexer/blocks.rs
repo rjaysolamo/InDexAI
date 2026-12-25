@@ -163,9 +163,9 @@ pub async fn persist_block(pool: &PgPool, block: &Block) -> Result<()> {
 }
 
 fn is_hex_quantity(value: &str) -> bool {
-    value
-        .strip_prefix("0x")
-        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    value.strip_prefix("0x").is_some_and(|digits| {
+        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
 }
 
 pub async fn index_block(rpc: &RpcClient, block_number: u64) -> Result<Block> {

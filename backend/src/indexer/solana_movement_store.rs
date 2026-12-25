@@ -364,12 +364,16 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(indexed_addresses, vec![address.clone()]);
-        assert!(indexed_addresses_for_signature(&pool, "", &blocked_signature, 100)
-            .await
-            .is_err());
-        assert!(indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 101)
-            .await
-            .is_err());
+        assert!(
+            indexed_addresses_for_signature(&pool, "", &blocked_signature, 100)
+                .await
+                .is_err()
+        );
+        assert!(
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 101)
+                .await
+                .is_err()
+        );
 
         let second_address = format!("decode-address-next-{suffix}");
         sqlx::query(
@@ -397,16 +401,18 @@ mod tests {
                 .unwrap(),
             vec![address.clone(), second_address.clone()]
         );
-        assert!(persist_decoded(
-            &pool,
-            "devnet",
-            &address,
-            &blocked_signature,
-            "rpc.example.test",
-            &[],
-        )
-        .await
-        .unwrap());
+        assert!(
+            persist_decoded(
+                &pool,
+                "devnet",
+                &address,
+                &blocked_signature,
+                "rpc.example.test",
+                &[],
+            )
+            .await
+            .unwrap()
+        );
         assert_eq!(
             indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 100)
                 .await

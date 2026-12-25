@@ -48,6 +48,13 @@ pub async fn pending_decodes(
          WHERE history.cluster = $1
            AND history.address = $2
            AND decoded.signature IS NULL
+           AND NOT EXISTS (
+             SELECT 1
+             FROM solana_metadata_gaps AS gaps
+             WHERE gaps.cluster = history.cluster
+               AND gaps.signature = history.signature
+               AND gaps.resolved_at IS NULL
+           )
          ORDER BY history.slot DESC, history.signature DESC
          LIMIT $3",
     )
@@ -65,6 +72,37 @@ pub async fn pending_decodes(
             succeeded,
         })
         .collect())
+}
+
+/// Count undecoded signatures currently deferred by an unresolved metadata gap.
+pub async fn deferred_decodes(
+    pool: &PgPool,
+    cluster: &str,
+    address: &str,
+) -> Result<i64> {
+    let count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)::BIGINT
+         FROM solana_address_history_signatures AS history
+         LEFT JOIN solana_address_movement_decodes AS decoded
+           ON decoded.cluster = history.cluster
+          AND decoded.address = history.address
+          AND decoded.signature = history.signature
+         WHERE history.cluster = $1
+           AND history.address = $2
+           AND decoded.signature IS NULL
+           AND EXISTS (
+             SELECT 1
+             FROM solana_metadata_gaps AS gaps
+             WHERE gaps.cluster = history.cluster
+               AND gaps.signature = history.signature
+               AND gaps.resolved_at IS NULL
+           )",
+    )
+    .bind(cluster)
+    .bind(address)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
 }
 
 pub async fn persist_decoded(

@@ -330,8 +330,6 @@ async fn coverage(
     Ok(Json(report))
 }
 
-
-
 #[derive(Debug, Deserialize)]
 struct SolanaAddressHistoryQuery {
     limit: Option<u64>,

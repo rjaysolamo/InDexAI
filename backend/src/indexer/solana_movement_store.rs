@@ -382,6 +382,7 @@ mod tests {
             .execute(&mut *lock)
             .await
             .unwrap();
+        drop(lock);
         pool.close().await;
     }
 

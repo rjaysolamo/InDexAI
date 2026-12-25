@@ -136,22 +136,121 @@ impl Connections {
             };
 
             for gap in gaps {
-                match adapters::lookup_with_cluster(
-                    Chain::Solana,
-                    "transaction",
-                    &gap.signature,
-                    &provider,
-                    &cluster,
-                )
-                .await
-                {
-                    Ok(result) => {
+                match adapters::solana_transaction(&gap.signature, &provider).await {
+                    Ok(transaction) => {
+                        let transaction_signature = transaction
+                            .pointer("/transaction/signatures/0")
+                            .and_then(Value::as_str);
+                        let slot = transaction
+                            .get("slot")
+                            .and_then(Value::as_u64)
+                            .and_then(|value| i64::try_from(value).ok());
+                        if transaction_signature != Some(gap.signature.as_str()) || slot.is_none() {
+                            if let Err(error) =
+                                crate::indexer::solana_metadata_gaps::record_retry_failure(
+                                    &pool,
+                                    &gap.cluster,
+                                    &gap.signature,
+                                    &provider_name,
+                                    StatusCode::BAD_GATEWAY,
+                                    true,
+                                )
+                                .await
+                            {
+                                eprintln!(
+                                    "Unable to record malformed recovered Solana transaction {}: {error}",
+                                    gap.signature
+                                );
+                            }
+                            continue;
+                        }
+
+                        let recovered = match crate::indexer::solana_movements::parse_movements(
+                            &transaction,
+                            &gap.cluster,
+                        ) {
+                            Ok(movements) => movements,
+                            Err(error) => {
+                                eprintln!(
+                                    "Unable to decode recovered Solana transaction {}: {error}",
+                                    gap.signature
+                                );
+                                if let Err(persist_error) =
+                                    crate::indexer::solana_metadata_gaps::record_retry_failure(
+                                        &pool,
+                                        &gap.cluster,
+                                        &gap.signature,
+                                        &provider_name,
+                                        StatusCode::BAD_GATEWAY,
+                                        true,
+                                    )
+                                    .await
+                                {
+                                    eprintln!(
+                                        "Unable to record malformed recovered movement data {}: {persist_error}",
+                                        gap.signature
+                                    );
+                                }
+                                continue;
+                            }
+                        };
+
+                        let addresses = match crate::indexer::solana_movement_store::indexed_addresses_for_signature(
+                            &pool,
+                            &gap.cluster,
+                            &gap.signature,
+                            100,
+                        )
+                        .await
+                        {
+                            Ok(addresses) => addresses,
+                            Err(error) => {
+                                eprintln!(
+                                    "Unable to find indexed addresses for recovered signature {}: {error}",
+                                    gap.signature
+                                );
+                                continue;
+                            }
+                        };
+
+                        let mut persistence_failed = false;
+                        for address in addresses {
+                            let address_movements = recovered
+                                .iter()
+                                .filter(|movement| {
+                                    movement.source == address || movement.destination == address
+                                })
+                                .cloned()
+                                .collect::<Vec<_>>();
+                            if let Err(error) =
+                                crate::indexer::solana_movement_store::persist_decoded(
+                                    &pool,
+                                    &gap.cluster,
+                                    &address,
+                                    &gap.signature,
+                                    &provider_name,
+                                    &address_movements,
+                                )
+                                .await
+                            {
+                                persistence_failed = true;
+                                eprintln!(
+                                    "Unable to persist recovered movements for {} at {}: {error}",
+                                    gap.signature, address
+                                );
+                            }
+                        }
+
+                        if persistence_failed {
+                            continue;
+                        }
+
                         if let Err(error) =
                             crate::indexer::solana_metadata_gaps::resolve_with_metadata(
                                 &pool,
                                 &gap.cluster,
                                 &gap.signature,
-                                &result.public_data,
+                                &serde_json::to_string(&transaction).unwrap_or_default(),
                             )
                             .await
                         {

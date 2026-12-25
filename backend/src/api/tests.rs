@@ -2,6 +2,7 @@ use super::{
     address_transactions::get_address_transactions_handler,
     blocks::get_block,
     error::ApiError,
+    ethereum_block_range_indexer::index_ethereum_block_range,
     ethereum_address_transactions::{
         EthereumAddressTransactionsQuery, get_ethereum_address_transactions,
     },
@@ -227,6 +228,32 @@ async fn ethereum_address_history_requires_database_storage() {
     )
     .await
     .into_response();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    task.abort();
+}
+
+
+#[tokio::test]
+async fn ethereum_block_range_indexer_rejects_invalid_ranges_before_database_access() {
+    let (state, task) = provider(json!({})).await;
+
+    for range in [(10, 9), (0, 100)] {
+        let response = index_ethereum_block_range(State(state.clone()), Path(range))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn ethereum_block_range_indexer_requires_database_storage() {
+    let (state, task) = provider(json!({})).await;
+    let response = index_ethereum_block_range(State(state), Path((1, 1)))
+        .await
+        .into_response();
+
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     task.abort();
 }

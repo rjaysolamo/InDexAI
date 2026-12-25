@@ -1078,16 +1078,18 @@ async fn solana_signature_page_sends_cursor_and_bounds_requests() {
     assert_eq!(page.transactions.len(), 1);
     assert!(!page.has_more);
 
-    let calls = state.calls.lock().unwrap();
-    let (_, body) = calls
-        .iter()
-        .find(|(_, body)| body["method"] == "getSignaturesForAddress")
-        .unwrap();
-    assert_eq!(body["params"][0], address);
-    assert_eq!(body["params"][1]["before"], cursor);
-    assert_eq!(body["params"][1]["limit"], 25);
-    assert_eq!(body["params"][1]["commitment"], "finalized");
-    drop(calls);
+    let request_params = {
+        let calls = state.calls.lock().unwrap();
+        let (_, body) = calls
+            .iter()
+            .find(|(_, body)| body["method"] == "getSignaturesForAddress")
+            .unwrap();
+        body["params"].clone()
+    };
+    assert_eq!(request_params[0], address);
+    assert_eq!(request_params[1]["before"], cursor);
+    assert_eq!(request_params[1]["limit"], 25);
+    assert_eq!(request_params[1]["commitment"], "finalized");
 
     assert!(
         adapters::get_solana_signature_page(&provider, address, None, 0)

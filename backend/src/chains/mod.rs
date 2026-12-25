@@ -500,13 +500,15 @@ async fn index_solana_address_history(
     let next_cursor = page.next_cursor.clone();
     let checkpoint = crate::indexer::solana_address_history::persist_page(
         pool,
-        &state.solana_cluster,
-        &address,
-        &provider_name,
-        expected_before,
-        next_cursor.as_deref(),
-        exhausted,
-        &signatures,
+        crate::indexer::solana_address_history::AddressHistoryPage {
+            cluster: &state.solana_cluster,
+            address: &address,
+            provider: &provider_name,
+            expected_before,
+            next_before: next_cursor.as_deref(),
+            exhausted,
+            signatures: &signatures,
+        },
     )
     .await
     .map_err(|_| {

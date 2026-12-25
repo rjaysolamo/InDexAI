@@ -102,7 +102,7 @@ async fn read_checkpoint(
     cluster: &str,
     address: &str,
 ) -> Result<Option<AddressHistoryCheckpoint>> {
-    sqlx::query_as::<
+    let row = sqlx::query_as::<
         _,
         (
             String,
@@ -123,8 +123,9 @@ async fn read_checkpoint(
     .bind(cluster)
     .bind(address)
     .fetch_optional(pool)
-    .await
-    .map(|row| {
+    .await?;
+
+    Ok(row.map(|row| {
         row.map(
             |(
                 cluster,
@@ -146,7 +147,7 @@ async fn read_checkpoint(
                 last_indexed_at,
             },
         )
-    })
+    }))
 }
 
 /// Persist one provider page and advance its cursor in the same transaction.

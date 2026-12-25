@@ -29,10 +29,12 @@ export default function UnifiedVisualizer() {
   const valid = validIdentifier(chain, kind, identifier.trim());
   const records = useMemo(() => result?.transactions ?? [], [result?.transactions]);
   const graph = useMemo(() => {
-    const width = 1400;
-    const height = 1000;
-    const center = { x: width / 2, y: height / 2 };
     const ringCapacity = 28;
+    const ringCount = Math.max(1, Math.ceil(records.length / ringCapacity));
+    const outerRadius = 230 + (ringCount - 1) * 170;
+    const width = Math.max(1400, outerRadius * 2 + 400);
+    const height = Math.max(1000, outerRadius * 2 + 400);
+    const center = { x: width / 2, y: height / 2 };
     const nodes = records.map((record, index) => {
       const ring = Math.floor(index / ringCapacity);
       const indexInRing = index % ringCapacity;

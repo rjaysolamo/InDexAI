@@ -165,8 +165,8 @@ pub async fn persist_page(
     .execute(&mut *tx)
     .await?;
 
-    let current = sqlx::query_as::<_, (Option<String>, bool)>(
-        "SELECT next_before, exhausted
+    let current = sqlx::query_as::<_, (Option<String>, bool, String, i64)>(
+        "SELECT next_before, exhausted, provider, pages_indexed
          FROM solana_address_history_checkpoints
          WHERE cluster = $1 AND address = $2
          FOR UPDATE",
@@ -178,6 +178,9 @@ pub async fn persist_page(
 
     if current.0.as_deref() != expected_before || current.1 {
         bail!("Solana address-history checkpoint changed; reload before indexing another page");
+    }
+    if current.3 > 0 && current.2 != provider {
+        bail!("Solana address-history provider changed; use the original provider or start a separate checkpoint");
     }
 
     let mut inserted = 0_i64;

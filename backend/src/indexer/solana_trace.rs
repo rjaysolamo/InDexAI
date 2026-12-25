@@ -204,7 +204,6 @@ pub async fn trace_outgoing(
         let mut outgoing = rows
             .into_iter()
             .take(MAX_QUERY_ROWS)
-            .into_iter()
             .map(
                 |(
                     signature,

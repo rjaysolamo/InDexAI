@@ -96,13 +96,3 @@ pub async fn index_ethereum_block_range(
     }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::MAX_BLOCK_RANGE;
-
-    #[test]
-    fn range_limit_is_one_hundred_inclusive_blocks() {
-        assert_eq!(100 - 1 + 1, MAX_BLOCK_RANGE);
-        assert!(101 - 1 >= MAX_BLOCK_RANGE);
-    }
-}

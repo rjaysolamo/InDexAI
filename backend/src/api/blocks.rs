@@ -22,7 +22,7 @@ pub async fn get_block(
                 })?;
             }
             Ok(Json(block))
-        },
+        }
         Err(error) if error.downcast_ref::<BlockNotFound>().is_some() => Err(ApiError(
             StatusCode::NOT_FOUND,
             "Ethereum block not found. The provider may not retain this block.".into(),

@@ -75,11 +75,7 @@ pub async fn pending_decodes(
 }
 
 /// Count undecoded signatures currently deferred by an unresolved metadata gap.
-pub async fn deferred_decodes(
-    pool: &PgPool,
-    cluster: &str,
-    address: &str,
-) -> Result<i64> {
+pub async fn deferred_decodes(pool: &PgPool, cluster: &str, address: &str) -> Result<i64> {
     let count = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*)::BIGINT
          FROM solana_address_history_signatures AS history
@@ -270,7 +266,6 @@ pub async fn recent_movements(
         .collect())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,7 +344,10 @@ mod tests {
         let next = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
         assert_eq!(next.len(), 1);
         assert_eq!(next[0].signature, available_signature);
-        assert_eq!(deferred_decodes(&pool, "devnet", &address).await.unwrap(), 1);
+        assert_eq!(
+            deferred_decodes(&pool, "devnet", &address).await.unwrap(),
+            1
+        );
 
         crate::indexer::solana_metadata_gaps::resolve_with_metadata(
             &pool,
@@ -360,12 +358,13 @@ mod tests {
         .await
         .unwrap();
 
-        let recovered = pending_decodes(&pool, "devnet", &address, 2)
-            .await
-            .unwrap();
+        let recovered = pending_decodes(&pool, "devnet", &address, 2).await.unwrap();
         assert_eq!(recovered.len(), 2);
         assert_eq!(recovered[0].signature, blocked_signature);
-        assert_eq!(deferred_decodes(&pool, "devnet", &address).await.unwrap(), 0);
+        assert_eq!(
+            deferred_decodes(&pool, "devnet", &address).await.unwrap(),
+            0
+        );
 
         sqlx::query("DELETE FROM solana_address_history_checkpoints WHERE cluster = 'devnet' AND address = $1")
             .bind(&address)

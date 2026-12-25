@@ -86,10 +86,16 @@ pub async fn indexed_addresses_for_signature(
     }
 
     sqlx::query_scalar::<_, String>(
-        "SELECT address
-         FROM solana_address_history_signatures
-         WHERE cluster = $1 AND signature = $2
-         ORDER BY address ASC
+        "SELECT history.address
+         FROM solana_address_history_signatures AS history
+         LEFT JOIN solana_address_movement_decodes AS decoded
+           ON decoded.cluster = history.cluster
+          AND decoded.address = history.address
+          AND decoded.signature = history.signature
+         WHERE history.cluster = $1
+           AND history.signature = $2
+           AND decoded.signature IS NULL
+         ORDER BY history.address ASC
          LIMIT $3",
     )
     .bind(cluster)

@@ -45,7 +45,9 @@ fn validate_page(
         || (exhausted && next_before.is_some())
         || (!exhausted && next_before.is_none())
         || (next_before.is_some() && next_before == expected_before)
-        || signatures.iter().any(|record| record.slot < 0 || record.signature.is_empty())
+        || signatures
+            .iter()
+            .any(|record| record.slot < 0 || record.signature.is_empty())
     {
         bail!("invalid Solana address-history page");
     }
@@ -75,13 +77,15 @@ pub async fn recent_signatures(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(signature, slot, succeeded, provider, observed_at)| IndexedSignature {
-            signature,
-            slot,
-            succeeded,
-            provider,
-            observed_at,
-        })
+        .map(
+            |(signature, slot, succeeded, provider, observed_at)| IndexedSignature {
+                signature,
+                slot,
+                succeeded,
+                provider,
+                observed_at,
+            },
+        )
         .collect())
 }
 
@@ -98,7 +102,19 @@ async fn read_checkpoint(
     cluster: &str,
     address: &str,
 ) -> Result<Option<AddressHistoryCheckpoint>> {
-    sqlx::query_as::<_, (String, String, String, Option<String>, i64, i64, bool, Option<String>)>(
+    sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<String>,
+            i64,
+            i64,
+            bool,
+            Option<String>,
+        ),
+    >(
         "SELECT cluster, address, provider, next_before, pages_indexed, signatures_indexed,
                 exhausted, last_indexed_at::text
          FROM solana_address_history_checkpoints
@@ -110,8 +126,16 @@ async fn read_checkpoint(
     .await
     .map(|row| {
         row.map(
-            |(cluster, address, provider, next_before, pages_indexed, signatures_indexed,
-              exhausted, last_indexed_at)| AddressHistoryCheckpoint {
+            |(
+                cluster,
+                address,
+                provider,
+                next_before,
+                pages_indexed,
+                signatures_indexed,
+                exhausted,
+                last_indexed_at,
+            )| AddressHistoryCheckpoint {
                 cluster,
                 address,
                 provider,
@@ -180,7 +204,9 @@ pub async fn persist_page(
         bail!("Solana address-history checkpoint changed; reload before indexing another page");
     }
     if current.3 > 0 && current.2 != provider {
-        bail!("Solana address-history provider changed; use the original provider or start a separate checkpoint");
+        bail!(
+            "Solana address-history provider changed; use the original provider or start a separate checkpoint"
+        );
     }
 
     let mut inserted = 0_i64;
@@ -240,11 +266,35 @@ mod tests {
             slot: -1,
             succeeded: true,
         };
-        assert!(validate_page("devnet", "address", "rpc", None, Some("cursor"), false, &[]).is_ok());
-        assert!(validate_page("localnet", "address", "rpc", None, Some("cursor"), false, &[]).is_err());
+        assert!(
+            validate_page("devnet", "address", "rpc", None, Some("cursor"), false, &[]).is_ok()
+        );
+        assert!(
+            validate_page(
+                "localnet",
+                "address",
+                "rpc",
+                None,
+                Some("cursor"),
+                false,
+                &[]
+            )
+            .is_err()
+        );
         assert!(validate_page("devnet", "address", "rpc", None, None, false, &[]).is_err());
         assert!(validate_page("devnet", "address", "rpc", None, None, true, &[]).is_ok());
-        assert!(validate_page("devnet", "address", "rpc", Some("same"), Some("same"), false, &[]).is_err());
+        assert!(
+            validate_page(
+                "devnet",
+                "address",
+                "rpc",
+                Some("same"),
+                Some("same"),
+                false,
+                &[]
+            )
+            .is_err()
+        );
         assert!(validate_page("devnet", "address", "rpc", None, None, true, &[invalid]).is_err());
     }
 
@@ -258,10 +308,12 @@ mod tests {
             .connect(&database_url)
             .await
             .unwrap();
-        sqlx::raw_sql(include_str!("../../migrations/0005_solana_address_history.sql"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0005_solana_address_history.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let suffix = format!("{}-{}", std::process::id(), uuid_suffix());
         let address = format!("history-address-{suffix}");
@@ -336,5 +388,4 @@ mod tests {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     }
-
 }

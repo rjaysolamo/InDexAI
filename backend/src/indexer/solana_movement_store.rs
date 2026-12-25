@@ -100,32 +100,6 @@ pub async fn indexed_addresses_for_signature(
     .map_err(Into::into)
 }
 
-/// Addresses with an indexed copy of this signature, ordered deterministically.
-pub async fn indexed_addresses_for_signature(
-    pool: &PgPool,
-    cluster: &str,
-    signature: &str,
-    limit: u64,
-) -> Result<Vec<String>> {
-    if cluster.trim().is_empty() || signature.trim().is_empty() || !(1..=100).contains(&limit) {
-        bail!("invalid Solana signature recovery scope");
-    }
-
-    sqlx::query_scalar::<_, String>(
-        "SELECT address
-         FROM solana_address_history_signatures
-         WHERE cluster = $1 AND signature = $2
-         ORDER BY address ASC
-         LIMIT $3",
-    )
-    .bind(cluster)
-    .bind(signature)
-    .bind(i64::try_from(limit)?)
-    .fetch_all(pool)
-    .await
-    .map_err(Into::into)
-}
-
 /// Count undecoded signatures currently deferred by an unresolved metadata gap.
 pub async fn deferred_decodes(pool: &PgPool, cluster: &str, address: &str) -> Result<i64> {
     let count = sqlx::query_scalar::<_, i64>(
@@ -378,6 +352,18 @@ mod tests {
             .await
             .unwrap();
         }
+
+        let indexed_addresses =
+            indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 100)
+                .await
+                .unwrap();
+        assert_eq!(indexed_addresses, vec![address.clone()]);
+        assert!(indexed_addresses_for_signature(&pool, "", &blocked_signature, 100)
+            .await
+            .is_err());
+        assert!(indexed_addresses_for_signature(&pool, "devnet", &blocked_signature, 101)
+            .await
+            .is_err());
 
         let initial = pending_decodes(&pool, "devnet", &address, 1).await.unwrap();
         assert_eq!(initial[0].signature, blocked_signature);

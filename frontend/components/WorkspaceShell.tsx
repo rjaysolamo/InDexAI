@@ -18,21 +18,21 @@ const links: { href: string; title: string; icon: IconName }[] = [
 function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const [dark, setDark] = useState(false);
+  const [theme, setTheme] = useState<"light" | "black" | "green">("light");
 
   useEffect(() => {
     const saved = window.localStorage.getItem("indexai.theme");
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const enabled = saved ? saved === "dark" : prefersDark;
-    setDark(enabled);
-    document.documentElement.dataset.theme = enabled ? "dark" : "light";
+    const initial = saved === "black" || saved === "green" || saved === "light"
+      ? saved
+      : "light";
+    setTheme(initial);
+    document.documentElement.dataset.theme = initial;
   }, []);
 
-  function toggleTheme() {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.dataset.theme = next ? "dark" : "light";
-    window.localStorage.setItem("indexai.theme", next ? "dark" : "light");
+  function selectTheme(next: "light" | "black" | "green") {
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    window.localStorage.setItem("indexai.theme", next);
   }
   const { data, storageError } = useWorkspace();
   return (
@@ -60,6 +60,20 @@ function Shell({ children }: { children: ReactNode }) {
             <small>ON-CHAIN INTELLIGENCE</small>
           </span>
         </Link>
+        <div className="theme-picker" role="group" aria-label="Color theme">
+          <span className="theme-picker-label">APPEARANCE</span>
+          <div className="theme-picker-options">
+            <button type="button" className={`theme-option ${theme === "light" ? "selected" : ""}`} aria-pressed={theme === "light"} onClick={() => selectTheme("light")}>
+              <Icon name="sun" size={14} /> Light
+            </button>
+            <button type="button" className={`theme-option ${theme === "black" ? "selected" : ""}`} aria-pressed={theme === "black"} onClick={() => selectTheme("black")}>
+              <Icon name="moon" size={14} /> Black
+            </button>
+            <button type="button" className={`theme-option ${theme === "green" ? "selected" : ""}`} aria-pressed={theme === "green"} onClick={() => selectTheme("green")}>
+              <span className="theme-green-dot" /> Green
+            </button>
+          </div>
+        </div>
         <div className="workspace-label">
           <span className="workspace-avatar">
             <Icon name="flow" size={16} />

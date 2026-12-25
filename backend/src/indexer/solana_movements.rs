@@ -248,13 +248,13 @@ mod tests {
         assert_eq!(movements[0].kind, SolanaMovementKind::NativeTransfer);
         assert_eq!(movements[0].raw_amount, "2500000000");
         assert_eq!(movements[0].decimals, Some(9));
-        assert_eq!(movements[1].kind, SolanaMovementKind::NativeTransfer);
-        assert_eq!(movements[1].inner_instruction_index, Some(0));
-        assert_eq!(movements[1].raw_amount, "5");
-        assert_eq!(movements[2].kind, SolanaMovementKind::TokenTransfer);
-        assert_eq!(movements[2].mint.as_deref(), Some("token-mint"));
-        assert_eq!(movements[2].raw_amount, "1234567");
-        assert_eq!(movements[2].decimals, Some(6));
+        assert_eq!(movements[1].kind, SolanaMovementKind::TokenTransfer);
+        assert_eq!(movements[1].mint.as_deref(), Some("token-mint"));
+        assert_eq!(movements[1].raw_amount, "1234567");
+        assert_eq!(movements[1].decimals, Some(6));
+        assert_eq!(movements[2].kind, SolanaMovementKind::NativeTransfer);
+        assert_eq!(movements[2].inner_instruction_index, Some(0));
+        assert_eq!(movements[2].raw_amount, "5");
         assert!(movements.iter().all(|movement| {
             movement.signature == "transaction-signature"
                 && movement.slot == 42

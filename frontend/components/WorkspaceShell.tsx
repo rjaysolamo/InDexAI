@@ -142,7 +142,7 @@ function Shell({ children }: { children: ReactNode }) {
             on-chain.
           </span>
           <span>
-            7 chains <span className="footer-dot">·</span> Early access
+            5 chains <span className="footer-dot">·</span> Early access
           </span>
         </footer>
       </div>

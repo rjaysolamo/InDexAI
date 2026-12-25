@@ -274,6 +274,26 @@ impl Connections {
                             continue;
                         }
 
+                        let remaining_addresses =
+                            crate::indexer::solana_movement_store::indexed_addresses_for_signature(
+                                &pool,
+                                &gap.cluster,
+                                &gap.signature,
+                                1,
+                            )
+                            .await;
+                        match remaining_addresses {
+                            Ok(addresses) if !addresses.is_empty() => continue,
+                            Ok(_) => {}
+                            Err(error) => {
+                                eprintln!(
+                                    "Unable to verify remaining indexed addresses for recovered signature {}: {error}",
+                                    gap.signature
+                                );
+                                continue;
+                            }
+                        }
+
                         if let Err(error) =
                             crate::indexer::solana_metadata_gaps::resolve_with_metadata(
                                 &pool,

@@ -20,11 +20,18 @@ function shortSignature(value: string) {
 
 function formatRawAmount(raw: string, decimals: number | null) {
   if (decimals === null) return raw;
-  const value = BigInt(raw);
-  const scale = 10n ** BigInt(decimals);
-  const whole = value / scale;
-  const fraction = (value % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
-  return fraction ? `${whole.toString()}.${fraction}` : whole.toString();
+  if (!/^\\d+$/.test(raw) || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+    return raw;
+  }
+
+  const normalized = raw.replace(/^0+(?=\\d)/, "");
+  if (decimals === 0) return normalized;
+
+  const padded = normalized.padStart(decimals + 1, "0");
+  const splitAt = padded.length - decimals;
+  const whole = padded.slice(0, splitAt);
+  const fraction = padded.slice(splitAt).replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
 }
 
 export default function SolanaIndexer() {

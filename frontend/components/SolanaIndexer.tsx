@@ -5,6 +5,7 @@ import {
   decodeSolanaAddressMovements,
   getSolanaAddressHistory,
   getSolanaAddressMovements,
+  getChainCoverage,
   indexSolanaAddressHistory,
   type SolanaAddressHistoryResponse,
   type SolanaAddressMovementsResponse,
@@ -12,7 +13,6 @@ import {
   type SolanaMovementDecodeResponse,
 } from "@/lib/api";
 import { validIdentifier } from "@/lib/chains";
-import { getChainCoverage } from "@/lib/api";
 
 function shortSignature(value: string) {
   return value.length > 22 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value;
@@ -41,14 +41,19 @@ export default function SolanaIndexer() {
   const busy = loading !== null;
 
   async function refresh(target: string) {
-    const [nextHistory, nextMovements, nextCoverage] = await Promise.all([
+    const [nextHistory, nextMovements] = await Promise.all([
       getSolanaAddressHistory(target),
       getSolanaAddressMovements(target),
-      getChainCoverage("solana"),
     ]);
     setHistory(nextHistory);
     setMovementData(nextMovements);
-    setCoverage(nextCoverage);
+    try {
+      setCoverage(await getChainCoverage("solana"));
+    } catch {
+      // Wallet history and movements remain useful when the optional
+      // cluster-wide coverage report is temporarily unavailable.
+      setCoverage(null);
+    }
   }
 
   async function loadWallet(event?: FormEvent) {

@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS ethereum_block_transactions (
     UNIQUE (block_number, transaction_index)
 );
 
+CREATE INDEX IF NOT EXISTS ethereum_block_transactions_hash_idx
+    ON ethereum_block_transactions (transaction_hash);
+
 CREATE INDEX IF NOT EXISTS ethereum_block_transactions_from_idx
     ON ethereum_block_transactions (from_address, block_number DESC);
 

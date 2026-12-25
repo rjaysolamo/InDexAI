@@ -79,12 +79,12 @@ pub async fn get_ethereum_address_transactions(
                 from_address, to_address, value, gas, gas_price, max_fee_per_gas,
                 max_priority_fee_per_gas, input, transaction_type, nonce
          FROM (
-             SELECT tx.transaction_hash, tx.block_number, block.timestamp AS block_timestamp,
+             SELECT tx.transaction_hash, tx.block_number, b.timestamp AS block_timestamp,
                     tx.transaction_index, tx.from_address, tx.to_address, tx.value, tx.gas,
                     tx.gas_price, tx.max_fee_per_gas, tx.max_priority_fee_per_gas,
                     tx.input, tx.transaction_type, tx.nonce
              FROM ethereum_block_transactions AS tx
-             INNER JOIN ethereum_blocks AS block ON block.block_number = tx.block_number
+             INNER JOIN ethereum_blocks AS b ON b.block_number = tx.block_number
              WHERE lower(tx.from_address) = lower($1)
                 OR lower(tx.to_address) = lower($1)
          ) AS address_transactions

@@ -399,7 +399,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn query_row_limit_only_truncates_when_an_extra_row_exists() {
         assert!(!query_rows_truncated(MAX_QUERY_ROWS - 1));

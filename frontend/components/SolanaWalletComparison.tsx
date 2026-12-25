@@ -41,38 +41,39 @@ export default function SolanaWalletComparison() {
   const [selectedEdge, setSelectedEdge] = useState<{ side: Side; index: number } | null>(null);
   const [selectedPathIndex, setSelectedPathIndex] = useState<number | null>(null);
   const [selectedNodeAddress, setSelectedNodeAddress] = useState<string | null>(null);
-  const [addressLabels, setAddressLabels] = useState<Record<string, string>>({});
-  const [addressColors, setAddressColors] = useState<Record<string, LabelColor>>({});
-  const [labelsLoaded, setLabelsLoaded] = useState(false);
+  const [storedAnnotations] = useState(() => {
+    try {
+      const stored = window.localStorage.getItem(LABEL_STORAGE_KEY);
+      if (!stored) return { labels: {}, colors: {} };
+      const parsed: unknown = JSON.parse(stored);
+      if (!parsed || typeof parsed !== "object") return { labels: {}, colors: {} };
+
+      const value = parsed as { labels?: unknown; colors?: unknown };
+      const labels = value.labels && typeof value.labels === "object" && !Array.isArray(value.labels)
+        ? Object.fromEntries(Object.entries(value.labels).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+        : {};
+      const colors = value.colors && typeof value.colors === "object" && !Array.isArray(value.colors)
+        ? Object.fromEntries(Object.entries(value.colors).filter((entry): entry is [string, LabelColor] =>
+            typeof entry[1] === "string" && Object.hasOwn(LABEL_COLORS, entry[1]),
+          ))
+        : {};
+      return { labels, colors };
+    } catch {
+      return { labels: {}, colors: {} };
+    }
+  });
+  const [addressLabels, setAddressLabels] = useState<Record<string, string>>(storedAnnotations.labels);
+  const [addressColors, setAddressColors] = useState<Record<string, LabelColor>>(storedAnnotations.colors);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem(LABEL_STORAGE_KEY);
-      if (stored) {
-        const parsed: unknown = JSON.parse(stored);
-        if (parsed && typeof parsed === "object") {
-          const value = parsed as { labels?: unknown; colors?: unknown };
-          if (value.labels && typeof value.labels === "object") setAddressLabels(value.labels as Record<string, string>);
-          if (value.colors && typeof value.colors === "object") setAddressColors(value.colors as Record<string, LabelColor>);
-        }
-      }
-    } catch {
-      // Browser storage is optional; never block graph rendering.
-    } finally {
-      setLabelsLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!labelsLoaded) return;
-    try {
       window.localStorage.setItem(LABEL_STORAGE_KEY, JSON.stringify({ labels: addressLabels, colors: addressColors }));
     } catch {
       // Edits remain available for this session if storage is unavailable.
     }
-  }, [addressLabels, addressColors, labelsLoaded]);
+  }, [addressLabels, addressColors]);
 
   const leftValid = validIdentifier("solana", "address", leftAddress.trim());
   const rightValid = validIdentifier("solana", "address", rightAddress.trim());

@@ -287,7 +287,8 @@ impl Connections {
                                 "Unable to persist recovered Solana metadata for {}: {error}",
                                 gap.signature
                             );
-                        }                    }
+                        }
+                    }
                     Err(error) => {
                         if let Err(persist_error) =
                             crate::indexer::solana_metadata_gaps::record_retry_failure(

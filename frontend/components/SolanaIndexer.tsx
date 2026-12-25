@@ -327,7 +327,7 @@ export default function SolanaIndexer() {
 
               {traceResult && (
                 <div className="space-y-4" aria-live="polite">
-                  <SolanaTraceGraph result={traceResult} />
+                  {traceResult.edges.length > 0 && <SolanaTraceGraph result={traceResult} />}
                   <div className="flex flex-wrap gap-3 text-sm">
                     <span className="tag">{traceResult.cluster}</span>
                     <span className="tag">{traceResult.visited_addresses.length} addresses visited</span>

@@ -148,18 +148,32 @@ async fn read_checkpoint(
     ))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressHistoryPage<'a> {
+    pub cluster: &'a str,
+    pub address: &'a str,
+    pub provider: &'a str,
+    pub expected_before: Option<&'a str>,
+    pub next_before: Option<&'a str>,
+    pub exhausted: bool,
+    pub signatures: &'a [SignatureRecord],
+}
+
 /// Persist one provider page and advance its cursor in the same transaction.
 /// The expected cursor prevents concurrent requests from moving a checkpoint backwards.
 pub async fn persist_page(
     pool: &PgPool,
-    cluster: &str,
-    address: &str,
-    provider: &str,
-    expected_before: Option<&str>,
-    next_before: Option<&str>,
-    exhausted: bool,
-    signatures: &[SignatureRecord],
+    page: AddressHistoryPage<'_>,
 ) -> Result<AddressHistoryCheckpoint> {
+    let AddressHistoryPage {
+        cluster,
+        address,
+        provider,
+        expected_before,
+        next_before,
+        exhausted,
+        signatures,
+    } = page;
     validate_page(
         cluster,
         address,
@@ -328,13 +342,15 @@ mod tests {
         };
         let page_one = persist_page(
             &pool,
-            "devnet",
-            &address,
-            "rpc.example.test",
-            None,
-            Some("history-cursor"),
-            false,
-            std::slice::from_ref(&first),
+            AddressHistoryPage {
+                cluster: "devnet",
+                address: &address,
+                provider: "rpc.example.test",
+                expected_before: None,
+                next_before: Some("history-cursor"),
+                exhausted: false,
+                signatures: std::slice::from_ref(&first),
+            },
         )
         .await
         .unwrap();
@@ -345,13 +361,15 @@ mod tests {
         assert!(
             persist_page(
                 &pool,
-                "devnet",
-                &address,
-                "rpc.example.test",
-                None,
-                Some("history-cursor"),
-                false,
-                std::slice::from_ref(&first),
+                AddressHistoryPage {
+                    cluster: "devnet",
+                    address: &address,
+                    provider: "rpc.example.test",
+                    expected_before: None,
+                    next_before: Some("history-cursor"),
+                    exhausted: false,
+                    signatures: std::slice::from_ref(&first),
+                },
             )
             .await
             .is_err()
@@ -359,13 +377,15 @@ mod tests {
 
         let page_two = persist_page(
             &pool,
-            "devnet",
-            &address,
-            "rpc.example.test",
-            Some("history-cursor"),
-            None,
-            true,
-            std::slice::from_ref(&first),
+            AddressHistoryPage {
+                cluster: "devnet",
+                address: &address,
+                provider: "rpc.example.test",
+                expected_before: Some("history-cursor"),
+                next_before: None,
+                exhausted: true,
+                signatures: std::slice::from_ref(&first),
+            },
         )
         .await
         .unwrap();

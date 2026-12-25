@@ -7,9 +7,9 @@ export default function IndexerPage() {
       <div className="page-content">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">ETHEREUM DATA</p>
+            <p className="eyebrow">MULTI-CHAIN DATA</p>
             <h1>Indexer tools</h1>
-            <p>Find token movements across blocks.</p>
+            <p>Choose a blockchain to view its available indexing tools and capabilities.</p>
           </div>
         </div>
         <IndexerTools />

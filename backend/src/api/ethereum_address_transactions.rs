@@ -93,9 +93,10 @@ pub async fn get_ethereum_address_transactions(
     )
     .bind(&address)
     .bind(i64::from(limit))
-    .bind(i64::try_from(offset).map_err(|_| {
-        ApiError(StatusCode::BAD_REQUEST, "Invalid pagination offset.".into())
-    })?)
+    .bind(
+        i64::try_from(offset)
+            .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "Invalid pagination offset.".into()))?,
+    )
     .fetch_all(pool)
     .await
     .map_err(|_| {

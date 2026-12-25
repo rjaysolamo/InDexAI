@@ -6,7 +6,7 @@ mod tests;
 use crate::api::error::ApiError;
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post},
 };
@@ -264,6 +264,10 @@ pub fn router(connections: Connections) -> Router {
         .route("/api/v1/chains/{chain}/status", get(status))
         .route("/api/v1/chains/{chain}/coverage", get(coverage))
         .route(
+            "/api/v1/chains/solana/addresses/{address}/history",
+            get(get_solana_address_history),
+        )
+        .route(
             "/api/v1/chains/solana/addresses/{address}/history/index",
             post(index_solana_address_history),
         )
@@ -326,6 +330,78 @@ async fn coverage(
     Ok(Json(report))
 }
 
+
+
+#[derive(Debug, Deserialize)]
+struct SolanaAddressHistoryQuery {
+    limit: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+struct SolanaAddressHistoryResponse {
+    chain: &'static str,
+    cluster: String,
+    address: String,
+    total_signatures_indexed: i64,
+    has_more: bool,
+    checkpoint: Option<crate::indexer::solana_address_history::AddressHistoryCheckpoint>,
+    signatures: Vec<crate::indexer::solana_address_history::IndexedSignature>,
+}
+
+async fn get_solana_address_history(
+    State(state): State<Connections>,
+    Path(address): Path<String>,
+    Query(query): Query<SolanaAddressHistoryQuery>,
+) -> Result<Json<SolanaAddressHistoryResponse>> {
+    if !valid_target(Chain::Solana, "address", &address) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Invalid Solana address.".into(),
+        ));
+    }
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=500).contains(&limit) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "History result limit must be between 1 and 500.".into(),
+        ));
+    }
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Address-history persistence is unavailable.".into(),
+        )
+    })?;
+    let checkpoint = crate::indexer::solana_address_history::checkpoint(
+        pool,
+        &state.solana_cluster,
+        &address,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+    let signatures = crate::indexer::solana_address_history::recent_signatures(
+        pool,
+        &state.solana_cluster,
+        &address,
+        limit,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
+    let total_signatures_indexed = checkpoint
+        .as_ref()
+        .map(|value| value.signatures_indexed)
+        .unwrap_or(0);
+
+    Ok(Json(SolanaAddressHistoryResponse {
+        chain: "solana",
+        cluster: state.solana_cluster.clone(),
+        address,
+        total_signatures_indexed,
+        has_more: total_signatures_indexed > signatures.len() as i64,
+        checkpoint,
+        signatures,
+    }))
+}
 
 #[derive(Debug, Deserialize)]
 struct IndexSolanaAddressHistoryRequest {

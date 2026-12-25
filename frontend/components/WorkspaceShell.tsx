@@ -15,18 +15,19 @@ const links: { href: string; title: string; icon: IconName }[] = [
   { href: "/indexer", title: "Ethereum indexer", icon: "flow" },
   { href: "/chains", title: "Chains", icon: "globe" },
 ];
+type Theme = "light" | "black" | "green";
+
 function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<"light" | "black" | "green">("light");
+  const [theme, setTheme] = useState<Theme>("light");
 
   useEffect(() => {
     const saved = window.localStorage.getItem("indexai.theme");
-    const initialTheme =
+    const initialTheme: Theme =
       saved === "black" || saved === "green" || saved === "light"
         ? saved
         : "light";
-    setTheme(initialTheme);
     document.documentElement.dataset.theme = initialTheme;
   }, []);
 
@@ -34,7 +35,7 @@ function Shell({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  function selectTheme(next: "light" | "black" | "green") {
+  function selectTheme(next: Theme) {
     setTheme(next);
     document.documentElement.dataset.theme = next;
     window.localStorage.setItem("indexai.theme", next);

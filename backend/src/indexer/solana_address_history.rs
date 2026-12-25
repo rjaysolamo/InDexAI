@@ -125,29 +125,27 @@ async fn read_checkpoint(
     .fetch_optional(pool)
     .await?;
 
-    Ok(row.map(|row| {
-        row.map(
-            |(
-                cluster,
-                address,
-                provider,
-                next_before,
-                pages_indexed,
-                signatures_indexed,
-                exhausted,
-                last_indexed_at,
-            )| AddressHistoryCheckpoint {
-                cluster,
-                address,
-                provider,
-                next_before,
-                pages_indexed,
-                signatures_indexed,
-                exhausted,
-                last_indexed_at,
-            },
-        )
-    }))
+    Ok(row.map(
+        |(
+            cluster,
+            address,
+            provider,
+            next_before,
+            pages_indexed,
+            signatures_indexed,
+            exhausted,
+            last_indexed_at,
+        )| AddressHistoryCheckpoint {
+            cluster,
+            address,
+            provider,
+            next_before,
+            pages_indexed,
+            signatures_indexed,
+            exhausted,
+            last_indexed_at,
+        },
+    ))
 }
 
 /// Persist one provider page and advance its cursor in the same transaction.

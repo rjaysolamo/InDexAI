@@ -41,6 +41,7 @@ export default function SolanaWalletComparison() {
   const [selectedEdge, setSelectedEdge] = useState<{ side: Side; index: number } | null>(null);
   const [selectedPathIndex, setSelectedPathIndex] = useState<number | null>(null);
   const [selectedNodeAddress, setSelectedNodeAddress] = useState<string | null>(null);
+  const [visibleGraphLimit, setVisibleGraphLimit] = useState(40);
   const [storedAnnotations] = useState(() => {
     try {
       const stored = window.localStorage.getItem(LABEL_STORAGE_KEY);
@@ -142,6 +143,21 @@ export default function SolanaWalletComparison() {
     return { shared, matching, nodes: [...nodes.values()], edges };
   }, [leftResult, rightResult]);
 
+  const visibleGraph = useMemo(() => {
+    if (!comparison) return null;
+    const nodes = comparison.nodes.slice(0, visibleGraphLimit);
+    const visibleAddresses = new Set(nodes.map((node) => node.address));
+    const edges = comparison.edges.filter(({ source, destination }) =>
+      visibleAddresses.has(source.address) && visibleAddresses.has(destination.address),
+    );
+    return {
+      nodes,
+      edges,
+      hiddenNodes: Math.max(0, comparison.nodes.length - nodes.length),
+      hiddenEdges: Math.max(0, comparison.edges.length - edges.length),
+    };
+  }, [comparison, visibleGraphLimit]);
+
   const paths = useMemo(() => {
     if (!leftResult || !rightResult) return [];
     const allEdges = [
@@ -195,6 +211,7 @@ export default function SolanaWalletComparison() {
     setRightResult(null);
     setSelectedEdge(null);
     setSelectedPathIndex(null);
+    setVisibleGraphLimit(40);
     try {
       const [leftTrace, rightTrace] = await Promise.all([
         traceSolanaAddress(left, 2, 50),
@@ -292,6 +309,24 @@ export default function SolanaWalletComparison() {
               <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Shared counterparty</span>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <h3 className="text-sm font-semibold">Graph rendering</h3>
+                <p className="muted text-xs">
+                  Showing {visibleGraph?.nodes.length ?? 0} of {comparison.nodes.length} wallets and {visibleGraph?.edges.length ?? 0} of {comparison.edges.length} transfers.
+                  {visibleGraph && visibleGraph.hiddenNodes > 0 ? ` ${visibleGraph.hiddenNodes} wallets and ${visibleGraph.hiddenEdges} connected transfers are deferred.` : " All returned graph nodes are visible."}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="button secondary" disabled={visibleGraphLimit <= 40} onClick={() => setVisibleGraphLimit(40)}>
+                  Show initial graph
+                </button>
+                <button type="button" className="button secondary" disabled={!visibleGraph || visibleGraph.hiddenNodes === 0} onClick={() => setVisibleGraphLimit((current) => Math.min(current + 40, comparison.nodes.length))}>
+                  Show 40 more
+                </button>
+              </div>
+            </div>
+
             <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]">
             <div className="overflow-auto rounded-xl border bg-slate-950 p-3">
               <svg
@@ -313,7 +348,7 @@ export default function SolanaWalletComparison() {
                 <text x="70" y="28" fill="currentColor" fontSize="12" fontWeight="700">ROOT WALLETS</text>
                 <text x="330" y="28" fill="currentColor" fontSize="12" fontWeight="700">TRACE COUNTERPARTIES</text>
                 <text x="760" y="28" fill="currentColor" fontSize="12" fontWeight="700">SHARED NETWORK</text>
-                {comparison.edges.map(({ edge, side, index, source, destination }) => {
+                {(visibleGraph?.edges ?? []).map(({ edge, side, index, source, destination }) => {
                   const isSelected = selectedEdge?.side === side && selectedEdge.index === index;
                   const color = side === "A" ? "#3b82f6" : "#10b981";
                   const sx = source.x + 76;
@@ -349,7 +384,7 @@ export default function SolanaWalletComparison() {
                     </g>
                   );
                 })}
-                {comparison.nodes.map((node) => {
+                {(visibleGraph?.nodes ?? []).map((node) => {
                   const shared = node.sides.length === 2;
                   const root = node.depth === 0;
                   const colorKey = addressColors[node.address] ?? (shared ? "amber" : node.sides[0] === "A" ? "blue" : "emerald");

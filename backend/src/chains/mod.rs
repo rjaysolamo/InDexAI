@@ -740,26 +740,41 @@ async fn trace_solana_address(
     Json(request): Json<SolanaTraceRequest>,
 ) -> Result<Json<crate::indexer::solana_trace::SolanaTraceResult>> {
     if !valid_target(Chain::Solana, "address", &address) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "Invalid Solana address.".into()));
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Invalid Solana address.".into(),
+        ));
     }
     let limits = crate::indexer::solana_trace::TraceLimits {
         max_depth: request.max_depth.unwrap_or(2),
         max_edges: request.max_edges.unwrap_or(50),
     };
-    limits.validate().map_err(|_| ApiError(
-        StatusCode::BAD_REQUEST,
-        "Trace limits must use a depth from 1 to 4 and an edge limit from 1 to 100.".into(),
-    ))?;
-    crate::indexer::solana_coverage::validate_cluster(&state.solana_cluster).map_err(|_| {
-        ApiError(StatusCode::BAD_REQUEST, "Unsupported Solana cluster configuration.".into())
+    limits.validate().map_err(|_| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Trace limits must use a depth from 1 to 4 and an edge limit from 1 to 100.".into(),
+        )
     })?;
-    let pool = state.pool.as_ref().ok_or_else(|| ApiError(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "Solana trace persistence is unavailable.".into(),
-    ))?;
+    crate::indexer::solana_coverage::validate_cluster(&state.solana_cluster).map_err(|_| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "Unsupported Solana cluster configuration.".into(),
+        )
+    })?;
+    let pool = state.pool.as_ref().ok_or_else(|| {
+        ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Solana trace persistence is unavailable.".into(),
+        )
+    })?;
     let result = crate::indexer::solana_trace::trace_outgoing(
-        pool, &state.solana_cluster, &address, limits,
-    ).await.map_err(|_| bad_provider())?;
+        pool,
+        &state.solana_cluster,
+        &address,
+        limits,
+    )
+    .await
+    .map_err(|_| bad_provider())?;
     Ok(Json(result))
 }
 

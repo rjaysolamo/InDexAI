@@ -8,7 +8,6 @@ export default function IndexerPage() {
         <div className="page-heading">
           <div>
             <p className="eyebrow">MULTI-CHAIN DATA</p>
-            <h1>INDEXER</h1>
             <p>Choose a blockchain to view its available indexing tools and capabilities.</p>
           </div>
         </div>

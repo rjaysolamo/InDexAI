@@ -135,13 +135,16 @@ export default function UnifiedVisualizer() {
                   if (!pointerAction) return;
                   const deltaX = event.clientX - pointerAction.lastX;
                   const deltaY = event.clientY - pointerAction.lastY;
+                  const bounds = event.currentTarget.getBoundingClientRect();
+                  const viewScaleX = graph.width / bounds.width;
+                  const viewScaleY = graph.height / bounds.height;
                   if (pointerAction.kind === "pan") {
-                    setViewport((current) => ({ ...current, x: current.x + deltaX, y: current.y + deltaY }));
+                    setViewport((current) => ({ ...current, x: current.x + deltaX * viewScaleX, y: current.y + deltaY * viewScaleY }));
                   } else {
                     setNodePositions((current) => {
                       const previous = current[pointerAction.hash] ?? graph.nodes.find((node) => node.record.hash === pointerAction.hash);
                       if (!previous) return current;
-                      return { ...current, [pointerAction.hash]: { x: previous.x + deltaX / viewport.scale, y: previous.y + deltaY / viewport.scale } };
+                      return { ...current, [pointerAction.hash]: { x: previous.x + (deltaX * viewScaleX) / viewport.scale, y: previous.y + (deltaY * viewScaleY) / viewport.scale } };
                     });
                   }
                   setPointerAction({ ...pointerAction, lastX: event.clientX, lastY: event.clientY });

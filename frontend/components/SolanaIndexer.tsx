@@ -297,7 +297,8 @@ export default function SolanaIndexer() {
             </div>
           </section>
 
-          <section className="panel">
+          {coverage && (
+            <section className="panel">
               <div className="panel-heading"><h2>Network coverage context</h2><span className="tag">Partial</span></div>
               <div className="panel-body space-y-2">
                 <p className="muted text-sm">Cluster-wide provider observations are separate from this wallet’s signature checkpoint.</p>

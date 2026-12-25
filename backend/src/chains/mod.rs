@@ -165,6 +165,17 @@ impl Connections {
                             continue;
                         }
 
+                        let recovered_metadata = match serde_json::to_string(&transaction) {
+                            Ok(metadata) => metadata,
+                            Err(error) => {
+                                eprintln!(
+                                    "Unable to serialize recovered Solana transaction {}: {error}",
+                                    gap.signature
+                                );
+                                continue;
+                            }
+                        };
+
                         let recovered = match crate::indexer::solana_movements::parse_movements(
                             &transaction,
                             &gap.cluster,
@@ -213,6 +224,24 @@ impl Connections {
                             }
                         };
 
+                        if addresses.is_empty() {
+                            if let Err(error) =
+                                crate::indexer::solana_metadata_gaps::resolve_with_metadata(
+                                    &pool,
+                                    &gap.cluster,
+                                    &gap.signature,
+                                    &recovered_metadata,
+                                )
+                                .await
+                            {
+                                eprintln!(
+                                    "Unable to persist recovered Solana metadata for {}: {error}",
+                                    gap.signature
+                                );
+                            }
+                            continue;
+                        }
+
                         let mut persistence_failed = false;
                         for address in addresses {
                             let address_movements = recovered
@@ -250,7 +279,7 @@ impl Connections {
                                 &pool,
                                 &gap.cluster,
                                 &gap.signature,
-                                &serde_json::to_string(&transaction).unwrap_or_default(),
+                                &recovered_metadata,
                             )
                             .await
                         {
@@ -258,8 +287,7 @@ impl Connections {
                                 "Unable to persist recovered Solana metadata for {}: {error}",
                                 gap.signature
                             );
-                        }
-                    }
+                        }                    }
                     Err(error) => {
                         if let Err(persist_error) =
                             crate::indexer::solana_metadata_gaps::record_retry_failure(

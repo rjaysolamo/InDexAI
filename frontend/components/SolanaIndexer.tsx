@@ -17,6 +17,7 @@ import {
 import { validIdentifier } from "@/lib/chains";
 import SolanaTraceGraph from "@/components/SolanaTraceGraph";
 import SolanaTraceTimeline from "@/components/SolanaTraceTimeline";
+import SolanaWalletComparison from "@/components/SolanaWalletComparison";
 
 function shortSignature(value: string) {
   return value.length > 22 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value;
@@ -163,6 +164,7 @@ export default function SolanaIndexer() {
 
   return (
     <div className="space-y-6">
+      <SolanaWalletComparison />
       <section className="panel">
         <div className="panel-heading">
           <h2>Solana wallet indexer</h2>

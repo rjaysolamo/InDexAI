@@ -18,16 +18,16 @@ const links: { href: string; title: string; icon: IconName }[] = [
 function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<"light" | "black" | "green">("light");
-
-  useEffect(() => {
+  const [theme, setTheme] = useState<"light" | "black" | "green">(() => {
     const saved = window.localStorage.getItem("indexai.theme");
-    const initial = saved === "black" || saved === "green" || saved === "light"
+    return saved === "black" || saved === "green" || saved === "light"
       ? saved
       : "light";
-    setTheme(initial);
-    document.documentElement.dataset.theme = initial;
-  }, []);
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   function selectTheme(next: "light" | "black" | "green") {
     setTheme(next);

@@ -372,13 +372,10 @@ async fn get_solana_address_history(
             "Address-history persistence is unavailable.".into(),
         )
     })?;
-    let checkpoint = crate::indexer::solana_address_history::checkpoint(
-        pool,
-        &state.solana_cluster,
-        &address,
-    )
-    .await
-    .map_err(|_| bad_provider())?;
+    let checkpoint =
+        crate::indexer::solana_address_history::checkpoint(pool, &state.solana_cluster, &address)
+            .await
+            .map_err(|_| bad_provider())?;
     let signatures = crate::indexer::solana_address_history::recent_signatures(
         pool,
         &state.solana_cluster,
@@ -454,18 +451,15 @@ async fn index_solana_address_history(
     })?;
     let provider = state.provider(Chain::Solana);
     let provider_name = provider.source();
-    let existing = crate::indexer::solana_address_history::checkpoint(
-        pool,
-        &state.solana_cluster,
-        &address,
-    )
-    .await
-    .map_err(|_| {
-        ApiError(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Unable to read the address-history checkpoint.".into(),
-        )
-    })?;
+    let existing =
+        crate::indexer::solana_address_history::checkpoint(pool, &state.solana_cluster, &address)
+            .await
+            .map_err(|_| {
+                ApiError(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Unable to read the address-history checkpoint.".into(),
+                )
+            })?;
 
     if let Some(checkpoint) = existing.as_ref()
         && checkpoint.exhausted
@@ -487,13 +481,8 @@ async fn index_solana_address_history(
     let expected_before = existing
         .as_ref()
         .and_then(|checkpoint| checkpoint.next_before.as_deref());
-    let page = adapters::get_solana_signature_page(
-        provider,
-        &address,
-        expected_before,
-        limit,
-    )
-    .await?;
+    let page =
+        adapters::get_solana_signature_page(provider, &address, expected_before, limit).await?;
     let mut signatures = Vec::with_capacity(page.transactions.len());
     for transaction in &page.transactions {
         let slot = transaction

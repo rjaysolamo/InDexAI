@@ -355,7 +355,7 @@ export type SolanaTraceEdge = {
   destination: string;
   signature: string;
   slot: number;
-  kind: string;
+  kind: "native_transfer" | "token_transfer";
   mint: string | null;
   raw_amount: string;
   decimals: number | null;

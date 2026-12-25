@@ -1,6 +1,9 @@
 use super::{
     address_transactions::get_address_transactions_handler,
     blocks::get_block,
+    ethereum_address_transactions::{
+        EthereumAddressTransactionsQuery, get_ethereum_address_transactions,
+    },
     error::ApiError,
     logs::{get_fund_flow, get_logs},
     transactions::{TransactionApiState, get_transaction_handler},
@@ -8,7 +11,7 @@ use super::{
 use crate::{rpc::RpcClient, scan_erc20};
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
     routing::post,
@@ -192,4 +195,39 @@ async fn error_response_does_not_expose_provider_details() {
         .await
         .unwrap();
     assert!(!String::from_utf8_lossy(&body).contains("private-key"));
+}
+
+
+#[tokio::test]
+async fn ethereum_address_history_rejects_invalid_addresses_before_database_access() {
+    let (state, task) = provider(json!({})).await;
+    let response = get_ethereum_address_transactions(
+        State(state),
+        Path("not-an-address".to_owned()),
+        Query(EthereumAddressTransactionsQuery {
+            limit: None,
+            offset: None,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    task.abort();
+}
+
+#[tokio::test]
+async fn ethereum_address_history_requires_database_storage() {
+    let (state, task) = provider(json!({})).await;
+    let response = get_ethereum_address_transactions(
+        State(state),
+        Path(format!("0x{}", "a".repeat(40))),
+        Query(EthereumAddressTransactionsQuery {
+            limit: None,
+            offset: None,
+        }),
+    )
+    .await
+    .into_response();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    task.abort();
 }

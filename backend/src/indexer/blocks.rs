@@ -25,6 +25,10 @@ pub struct BlockTransaction {
     pub value: String,
     pub gas: String,
     pub gas_price: Option<String>,
+    pub max_fee_per_gas: Option<String>,
+    pub max_priority_fee_per_gas: Option<String>,
+    pub input: Option<String>,
+    pub transaction_type: Option<String>,
     pub nonce: u64,
     pub transaction_index: u64,
 }
@@ -100,6 +104,16 @@ fn parse_transaction(value: &Value) -> Result<BlockTransaction> {
             .get("gasPrice")
             .and_then(Value::as_str)
             .map(str::to_owned),
+        max_fee_per_gas: value
+            .get("maxFeePerGas")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        max_priority_fee_per_gas: value
+            .get("maxPriorityFeePerGas")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        input: value.get("input").and_then(Value::as_str).map(str::to_owned),
+        transaction_type: value.get("type").and_then(Value::as_str).map(str::to_owned),
         nonce: parse_quantity(required_string(value, "nonce")?, "transaction nonce")?,
         transaction_index: parse_quantity(
             required_string(value, "transactionIndex")?,
@@ -146,6 +160,10 @@ mod tests {
                 "value": "0xde0b6b3a7640000",
                 "gas": "0x5208",
                 "gasPrice": "0x3b9aca00",
+                "maxFeePerGas": "0x77359400",
+                "maxPriorityFeePerGas": "0x3b9aca00",
+                "input": "0x",
+                "type": "0x2",
                 "nonce": "0x2",
                 "transactionIndex": "0x0"
             }]

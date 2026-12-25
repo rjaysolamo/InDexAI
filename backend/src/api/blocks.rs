@@ -1,16 +1,11 @@
-use crate::{
-    indexer::blocks::{Block, BlockNotFound, index_block, persist_block},
-};
+use crate::indexer::blocks::{Block, BlockNotFound, index_block, persist_block};
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
 
-use super::{
-    error::ApiError,
-    transactions::TransactionApiState,
-};
+use super::{error::ApiError, transactions::TransactionApiState};
 
 pub async fn get_block(
     State(state): State<TransactionApiState>,

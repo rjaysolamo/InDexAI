@@ -15,6 +15,7 @@ import {
   type SolanaMovementDecodeResponse,
 } from "@/lib/api";
 import { validIdentifier } from "@/lib/chains";
+import SolanaTraceGraph from "@/components/SolanaTraceGraph";
 
 function shortSignature(value: string) {
   return value.length > 22 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value;
@@ -326,6 +327,7 @@ export default function SolanaIndexer() {
 
               {traceResult && (
                 <div className="space-y-4" aria-live="polite">
+                  <SolanaTraceGraph result={traceResult} />
                   <div className="flex flex-wrap gap-3 text-sm">
                     <span className="tag">{traceResult.cluster}</span>
                     <span className="tag">{traceResult.visited_addresses.length} addresses visited</span>

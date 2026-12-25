@@ -85,6 +85,18 @@ export default function Home() {
             <span className="flow-label">TRACE THE CONNECTION</span>
           </div>
         </section>
+        <section className="panel">
+          <div className="panel-body flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="eyebrow">ONE CANVAS · FIVE CHAINS</p>
+              <h2 className="text-xl font-semibold">Unified investigation visualizer</h2>
+              <p className="muted text-sm">Explore Ethereum, Solana, Bitcoin, Zcash, and Monero evidence in one workspace.</p>
+            </div>
+            <Link href="/visualizer" className="button primary">
+              Open visualizer <Icon name="arrow" size={16} />
+            </Link>
+          </div>
+        </section>
         <WorkspaceStats />
         <div className="dashboard-grid">
           <section className="panel">

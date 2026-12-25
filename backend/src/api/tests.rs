@@ -1,10 +1,10 @@
 use super::{
     address_transactions::get_address_transactions_handler,
     blocks::get_block,
+    error::ApiError,
     ethereum_address_transactions::{
         EthereumAddressTransactionsQuery, get_ethereum_address_transactions,
     },
-    error::ApiError,
     logs::{get_fund_flow, get_logs},
     transactions::{TransactionApiState, get_transaction_handler},
 };

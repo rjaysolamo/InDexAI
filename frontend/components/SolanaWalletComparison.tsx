@@ -83,13 +83,13 @@ export default function SolanaWalletComparison() {
     };
     addTraceNodes(leftResult, "A", 125);
     addTraceNodes(rightResult, "B", 345);
-    for (const address of shared) {
+    for (const [sharedIndex, address] of [...shared].sort().entries()) {
       const depth = Math.min(
         ...[leftResult, rightResult].flatMap((result) => result.edges
           .filter((edge) => edge.source === address || edge.destination === address)
           .map((edge) => edge.source === address ? edge.depth - 1 : edge.depth)),
       );
-      nodes.set(address, { address, depth: Number.isFinite(depth) ? depth : 1, x: 590, y: 235 + (nodes.size % 3 - 1) * 82, sides: ["A", "B"] });
+      nodes.set(address, { address, depth: Number.isFinite(depth) ? depth : 1, x: 830, y: 80 + ((sharedIndex + 0.5) * 340) / Math.max(shared.size, 1), sides: ["A", "B"] });
     }
     const positionEdge = (edge: SolanaTraceEdge, side: Side, index: number) => {
       const source = nodes.get(edge.source);
@@ -198,7 +198,7 @@ export default function SolanaWalletComparison() {
                 </defs>
                 <text x="70" y="28" fill="currentColor" fontSize="12" fontWeight="700">ROOT WALLETS</text>
                 <text x="330" y="28" fill="currentColor" fontSize="12" fontWeight="700">TRACE COUNTERPARTIES</text>
-                <text x="590" y="28" fill="currentColor" fontSize="12" fontWeight="700">SHARED NETWORK</text>
+                <text x="760" y="28" fill="currentColor" fontSize="12" fontWeight="700">SHARED NETWORK</text>
                 {comparison.edges.map(({ edge, side, index, source, destination }) => {
                   const isSelected = selectedEdge?.side === side && selectedEdge.index === index;
                   const color = side === "A" ? "#3b82f6" : "#10b981";

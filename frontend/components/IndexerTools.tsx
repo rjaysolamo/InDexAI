@@ -81,7 +81,7 @@ export default function IndexerTools() {
             }}
           >
             {CHAINS.map((chain) => (
-              <option key={chain} value={chain}>{CHAIN_NAMES[chain]}</option>
+              <option key={chain} value={chain}>{chain === "ethereum" ? "INDEXER" : CHAIN_NAMES[chain]}</option>
             ))}
           </select>
           <p className="muted mt-2">

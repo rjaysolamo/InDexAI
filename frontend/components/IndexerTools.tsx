@@ -12,7 +12,7 @@ import TransferTable from "@/components/TransferTable";
 
 function blockNumber(value: string, minimum: number) {
   const number = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < minimum)
+  if (!/^\\d+$/.test(value) || !Number.isSafeInteger(number) || number < minimum)
     throw new Error(`Enter a whole block number of at least ${minimum}.`);
   return number;
 }
@@ -198,7 +198,7 @@ export default function IndexerTools() {
           </div>
           <div className="panel-body space-y-3">
             <p className="muted">
-              {CHAIN_NAMES[selectedChain]} is part of InDexAI's supported chain
+              {CHAIN_NAMES[selectedChain]} is part of InDexAI&apos;s supported chain
               lookup layer, but block-range indexing tools for this network have
               not been implemented yet. We will expose tools here only when the
               backend adapter supports them.
@@ -207,7 +207,7 @@ export default function IndexerTools() {
               <h3 className="font-semibold mb-2">Available now</h3>
               <p className="muted">
                 Address and transaction exploration, subject to the configured
-                provider and the network's data model.
+                provider and the network&apos;s data model.
               </p>
               <Link className="button secondary mt-3" href="/chains">
                 View chain connections

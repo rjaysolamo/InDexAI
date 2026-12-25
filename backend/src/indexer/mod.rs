@@ -9,4 +9,5 @@ pub mod solana_metadata_gaps;
 pub mod solana_movement_store;
 pub mod solana_movements;
 pub mod solana_observations;
+pub mod solana_trace;
 pub mod transactions;

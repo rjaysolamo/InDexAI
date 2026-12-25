@@ -75,13 +75,17 @@ export async function POST(
     isSolanaAddress &&
     path[6] === "history" &&
     path[7] === "index";
+  const isSolanaTrace =
+    path.length === 7 &&
+    isSolanaAddress &&
+    path[6] === "trace";
   const isMovementDecode =
     path.length === 8 &&
     isSolanaAddress &&
     path[6] === "movements" &&
     path[7] === "decode";
 
-  if (!isHistoryIndex && !isMovementDecode) {
+  if (!isHistoryIndex && !isMovementDecode && !isSolanaTrace) {
     return Response.json({ message: "Unknown API endpoint." }, { status: 404 });
   }
 
@@ -102,30 +106,41 @@ export async function POST(
       );
     }
     const parsed: unknown = JSON.parse(body);
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed) ||
-      Object.keys(parsed).some((key) => key !== "limit")
-    ) {
-      return Response.json(
-        { message: "A JSON object containing only the limit field is required." },
-        { status: 400 },
-      );
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return Response.json({ message: "A JSON object is required." }, { status: 400 });
     }
-    const limit = (parsed as { limit?: unknown }).limit;
-    const maximum = isHistoryIndex ? 1000 : 100;
-    if (
-      limit !== undefined &&
-      (typeof limit !== "number" ||
-        !Number.isInteger(limit) ||
-        limit < 1 ||
-        limit > maximum)
-    ) {
-      return Response.json(
-        { message: "The requested batch limit is outside the allowed range." },
-        { status: 400 },
-      );
+    const value = parsed as Record<string, unknown>;
+    if (isSolanaTrace) {
+      const depth = value.max_depth ?? 2;
+      const edges = value.max_edges ?? 50;
+      if (
+        Object.keys(value).some((key) => key !== "max_depth" && key !== "max_edges") ||
+        typeof depth !== "number" || !Number.isInteger(depth) || depth < 1 || depth > 4 ||
+        typeof edges !== "number" || !Number.isInteger(edges) || edges < 1 || edges > 100
+      ) {
+        return Response.json({ message: "Invalid trace options." }, { status: 400 });
+      }
+    } else {
+      if (Object.keys(value).some((key) => key !== "limit")) {
+        return Response.json(
+          { message: "A JSON object containing only the limit field is required." },
+          { status: 400 },
+        );
+      }
+      const limit = value.limit;
+      const maximum = isHistoryIndex ? 1000 : 100;
+      if (
+        limit !== undefined &&
+        (typeof limit !== "number" ||
+          !Number.isInteger(limit) ||
+          limit < 1 ||
+          limit > maximum)
+      ) {
+        return Response.json(
+          { message: "The requested batch limit is outside the allowed range." },
+          { status: 400 },
+        );
+      }
     }
   } catch {
     return Response.json(

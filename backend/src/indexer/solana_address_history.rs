@@ -78,7 +78,7 @@ pub async fn persist_page(
         || provider.is_empty()
         || (exhausted && next_before.is_some())
         || (!exhausted && next_before.is_none())
-        || next_before == expected_before
+        || (next_before.is_some() && next_before == expected_before)
         || signatures.iter().any(|record| record.slot < 0 || record.signature.is_empty())
     {
         bail!("invalid Solana address-history page");
@@ -196,7 +196,7 @@ mod tests {
             || provider.is_empty()
             || (exhausted && next_before.is_some())
             || (!exhausted && next_before.is_none())
-            || next_before == expected_before
+            || (next_before.is_some() && next_before == expected_before)
             || signatures.iter().any(|record| record.slot < 0 || record.signature.is_empty())
         {
             bail!("invalid Solana address-history page");

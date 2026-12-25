@@ -334,7 +334,7 @@ mod tests {
             .connect(&database_url)
             .await
             .unwrap();
-        let block_number = i64::from(std::process::id()) + 10_000;
+        let block_number = 9_000_000_000_i64 + i64::from(std::process::id());
 
         sqlx::raw_sql(include_str!("../../migrations/0007_ethereum_blocks.sql"))
             .execute(&pool)
@@ -354,7 +354,7 @@ mod tests {
                 hash: format!("0x{}", "d".repeat(64)),
                 from_address: format!("0x{}", "e".repeat(40)),
                 to_address: Some(format!("0x{}", "f".repeat(40))),
-                value: "0xde0b6b3a7640000".into(),
+                value: format!("0x{}", "f".repeat(64)),
                 gas: "0x5208".into(),
                 gas_price: Some("0x3b9aca00".into()),
                 max_fee_per_gas: Some("0x77359400".into()),
@@ -399,6 +399,15 @@ mod tests {
         .unwrap();
         assert_eq!(stored_hash, replacement.hash);
         assert_eq!(stored_tx_hash, replacement.transactions[0].hash);
+
+        let stored_value = sqlx::query_scalar::<_, String>(
+            "SELECT value FROM ethereum_block_transactions WHERE block_number = $1",
+        )
+        .bind(block_number)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored_value, replacement.transactions[0].value);
 
         sqlx::query("DELETE FROM ethereum_blocks WHERE block_number = $1")
             .bind(block_number)

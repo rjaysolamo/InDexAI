@@ -129,9 +129,7 @@ async fn missing_transaction_is_distinct_from_provider_failure() {
 #[tokio::test]
 async fn block_endpoint_returns_metadata_and_full_transactions() {
     let (state, task) = provider(json!({"result":sample_block()})).await;
-    let response = get_block(State(state), Path(1))
-        .await
-        .into_response();
+    let response = get_block(State(state), Path(1)).await.into_response();
 
     assert_eq!(response.status(), StatusCode::OK);
     let body = axum::body::to_bytes(response.into_body(), 16_384)
@@ -152,9 +150,7 @@ async fn block_endpoint_returns_metadata_and_full_transactions() {
 #[tokio::test]
 async fn missing_block_returns_not_found() {
     let (state, task) = provider(json!({"result":null})).await;
-    let response = get_block(State(state), Path(1))
-        .await
-        .into_response();
+    let response = get_block(State(state), Path(1)).await.into_response();
 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     task.abort();
@@ -163,9 +159,7 @@ async fn missing_block_returns_not_found() {
 #[tokio::test]
 async fn malformed_block_response_returns_bad_gateway() {
     let (state, task) = provider(json!({"result":{"number":"0x1"}})).await;
-    let response = get_block(State(state), Path(1))
-        .await
-        .into_response();
+    let response = get_block(State(state), Path(1)).await.into_response();
 
     assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
     task.abort();
